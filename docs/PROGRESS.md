@@ -1,0 +1,106 @@
+# PROGRESS: Target Harian
+
+Legenda: `▶` aktif (hanya satu) · `✅` selesai · `⬜` belum · `⛔` gerbang tertunda
+
+## Ringkasan
+
+- Bagian aktif: M1.1: domain struct + rumus S, E(t), M, Grade
+- Diperbarui: 2026-12-28
+- Terblokir: tidak ada
+- Gerbang tertunda (⛔): tidak ada
+
+## Keputusan terkunci (taktis)
+
+Ubah hanya dengan izin eksplisit. Keputusan strategis lintas tahap ada di `ROADMAP.md` §4.
+
+| Topik | Keputusan | Alasan | Tanggal |
+|---|---|---|---|
+| Loop dua peran | Planner menulis `PLAN-*`/`REVIEW-*`, eksekusi menulis kode/`REPORT-*`; kotak surat `docs/planner/STATE.md`; orkestrator `scripts/ai-loop.ps1` | memisahkan penilai dari penulis kode; giliran dibaca dari berkas, bukan dari chat (ADR-0007) | 2026-12-28 |
+| Peran fixer | Agen ketiga `fixer` masuk loop di antara executor dan planner: menjalankan `cargo check` + `cargo test`, memperbaiki maksimal dua putaran, menulis `DIAG-*`; buntu → planner (`phase: decide`) → `PAUSE-*` untuk pemilik | tes selalu jadi gerbang sebelum dinilai; konteks fixer dibatasi agar murah; keputusan fatal tetap di pemilik | 2026-12-28 |
+| Ikon | Semua ikon UI dari icons-d2, SVG di-vendor di `assets/icons/`, prosedur `docs/ICONS.md` | satu bahasa visual, lisensi jelas, tanpa paket Rust resmi (ADR-0006) | 2026-12-28 |
+
+## Bagian
+
+### M1.1: domain struct + rumus S, E(t), M, Grade ▶
+
+Tujuan: tipe domain dan fungsi murni `snapshot()` di `crates/core` menghitung S, E(t), pace, M, dan Grade sesuai vektor contoh blueprint.
+Lingkup (boleh disentuh): `crates/core/src/`, `crates/core/Cargo.toml`
+Di luar lingkup: parser CSV, tabel SQLite, UI egui, tray, notifikasi.
+Bergantung pada: tidak ada.
+Selesai bila:
+- [ ] Tipe `Task`, `Event`, `Snapshot`, `Action`, `Card`, `Grade` ada; `crates/core` tidak bergantung pada egui, SQLite, atau jam sistem.
+- [ ] `TaskId` dan `EventId` memakai UUIDv7 (`ROADMAP.md` §4).
+- [ ] Vektor uji M1 di `AGENTS.md` §5 lulus persis (S, E, pace, grade, M).
+- [ ] Hari pertama M = S; hari tanpa task tidak mengubah M.
+- [ ] Verifikasi lulus (`AGENTS.md` §5).
+Catatan sesi:
+- 2026-12-28: dokumen tata kelola dibuat (AGENTS, ROADMAP, PROGRESS, GLOSSARY, `docs/adr/`); kode belum ada.
+- 2026-12-28: peran planner dipisah ke `AGENTS-PLAN.md`; loop lewat `docs/planner/` + `scripts/ai-loop.ps1`; ikon icons-d2 (ADR-0006, ADR-0007); MCP `icons-d2` terpasang di `opencode.json`.
+- 2026-12-28: rustup stable 1.101.0 (MSVC) terpasang; agen ketiga `fixer` ditambahkan (tes + diagnosis, konteks minimal, eskalasi ke planner).
+
+### M1.2: parser CSV ⬜
+
+Tujuan: parser CSV di `crates/core` menerima pemisah `,` dan `;`, membuang BOM UTF-8, menolak baris salah dengan nomor baris, dan membaca `days` (rentang, tanggal, daftar `;`).
+Selesai bila: contoh CSV blueprint terbaca; baris salah ditolak dengan nomor baris; tes di `crates/core` lulus.
+
+### M1.3: event dan undo ⬜
+
+Tujuan: `event` progres/mulai/jeda/koreksi di `crates/core`; undo sebagai koreksi negatif.
+Selesai bila: undo mengembalikan angka sebelumnya; tidak ada jalur ubah/hapus event; tes lulus.
+
+### M2.1: skema SQLite dan migrasi ⬜
+
+Tujuan: `crates/store` membuat tabel `template`, `task_harian`, `event`, `setting` beserta migrasi versi.
+Selesai bila: database baru terbuat; migrasi berjalan; API store menolak `UPDATE`/`DELETE` pada `event`.
+
+### M2.2: impor CSV dengan pratinjau ⬜
+
+Tujuan: alur impor dari UI ke `crates/store` dengan pratinjau dan penolakan baris salah.
+Selesai bila: contoh CSV terimpor; tutup lalu buka aplikasi, data utuh.
+
+### M3.1: papan tiga kolom dan kartu ⬜
+
+Tujuan: papan "Belum / Jalan / Selesai" dengan kartu yang berpindah kolom sesuai status.
+Selesai bila: kartu menampilkan tipe, kategori, target, dan label "telat"; pindah kolom mengikuti progres; ikon status/tombol berasal dari `assets/icons/` (icons-d2).
+
+### M3.2: aksi maksimal 2 klik dan undo ⬜
+
+Tujuan: aksi cek, jumlah (+1 / +5 / isi angka), dan durasi (mulai, jeda) tercatat maksimal 2 klik, plus tambah/edit task.
+Selesai bila: tiga tipe task tercatat maksimal 2 klik; undo mengembalikan `Snapshot` sebelumnya; edit `template` tidak mengubah riwayat.
+
+### M4.1: HUD meteran ⬜
+
+Tujuan: HUD Progres, Pace, Momentum, dan Grade menggambar `Snapshot` nyata.
+Selesai bila: angka HUD cocok dengan `crates/core`; tidak ada query SQLite per frame.
+
+### M4.2: statistik ⬜
+
+Tujuan: ringkasan kategori hari ini, 7 hari terakhir, menit fokus, dan rekor pribadi.
+Selesai bila: angka di layar berasal dari data nyata dan cocok dengan perhitungan `crates/core`.
+
+### M5.1: tray dan siklus hidup window ⬜
+
+Tujuan: ikon tray, `CancelClose` yang menyembunyikan window, satu instance, dan autostart.
+Selesai bila: tombol tutup menyembunyikan window; klik tray membangunkan window; instance kedua tidak membuka proses baru.
+
+### M5.2: penjadwal dan toast Windows ⬜
+
+Tujuan: thread penjadwal mengirim toast pengingat tanpa bergantung pada UI.
+Selesai bila: pengingat muncul saat window tersembunyi; toast memakai identitas aplikasi.
+
+### M6.1: uji pakai 7 hari ⬜
+
+Tujuan: memakai v0.1 selama 7 hari berturut-turut dan mencatat setiap gangguan.
+Selesai bila: 7 hari tercatat; tidak ada kehilangan data; daftar gangguan menjadi masukan pemilihan fitur v0.2 (gerbang `ROADMAP.md` §7).
+
+## Temuan
+
+Masalah di luar bagian aktif. Dicatat di sini, jangan diperbaiki sekarang.
+
+| Tanggal | Bagian asal | Temuan | Dampak | Ditangani di |
+|---|---|---|---|---|
+| 2026-12-28 | M1.1 | Nama paket `core` berpotensi bentrok dengan crate inti Rust; perlu dikonfirmasi sebelum `cargo test -p core` | sedang | ROADMAP §9 |
+| 2026-12-28 | M1.1 | `egui_extras` fitur `svg` (untuk ikon) adalah dependensi baru; perlu konfirmasi pemilik sebelum M3.1 | sedang | ROADMAP §9 |
+| 2026-12-28 | M1.1 | Usul ADR-0008 (peran fixer dalam loop) belum bisa ditulis: `docs/adr/` berkas terlindungi, butuh izin pemilik | rendah | menunggu izin |
+| 2026-12-28 | M1.1 | Skrip `.ps1` dibaca PowerShell 5.1 sebagai ANSI bila tanpa BOM; em dash merusak parsing. Semua `scripts/**` ditulis ASCII | rendah | sudah ditangani di `scripts/ai-loop.ps1` |
+| 2026-12-28 | M1.1 | `cargo`/`rustc` belum terpasang saat M1.1 disiapkan; sudah dipasang rustup 1.101.0 (MSVC, profil default) dan diuji `cargo new/build/test` di direktori temp | selesai | — |

@@ -1,0 +1,29 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# Data lokal aplikasi (SQLite v0.1)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# State runtime loop planner
+docs/planner/STOP
+
+# Node: hanya untuk MCP ikon saat pengembangan
+node_modules/
+
+# OS / editor
+Thumbs.db
+desktop.ini
+.DS_Store
+*.swp
+.vscode/
+.idea/
+
+# Log
+*.log

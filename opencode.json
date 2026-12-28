@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "icons-d2": {
+        "type": "local",
+        "command": ["npx", "-y", "@icons-d2/mcp"],
+        "codemode": false
+      }
+    }
+  }
+}
