@@ -10,3 +10,6 @@ publish = false
 # are injected by the caller.
 uuid = { version = "1", default-features = false, features = ["v7", "std"] }
 chrono = { version = "0.4", default-features = false, features = ["std"] }
+# Quoting, embedded commas, and CRLF are the crate's job; our code only validates rows. The
+# column delimiter is always `,`, so `;` stays a separator inside one value (e.g. `mon;thu`).
+csv = "1.4.0"

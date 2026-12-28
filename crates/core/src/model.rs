@@ -31,12 +31,15 @@ pub struct Task {
 /// The kind of one append-only log entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventKind {
-    /// Progress delta. A negative value is a correction (undo); it never edits the log.
+    /// Progress delta. New actions emit this with a positive amount only; negative values are
+    /// still read so older logs keep their meaning.
     Progress(i64),
     /// Start of a timer segment.
     Start,
     /// End of a timer segment; the pair `Start`-`Pause` is the stored segment.
     Pause,
+    /// Correction of an earlier event: the basis of undo. Always negative, never zero.
+    Correction(i64),
 }
 
 /// One entry of the append-only `event` log.
@@ -64,8 +67,8 @@ pub struct Card {
     pub category: String,
     pub kind: TaskKind,
     pub target: u32,
-    /// Progress so far: `1` for a checked `Check` task, otherwise progress plus timer minutes,
-    /// capped at `target`.
+    /// Progress so far: `1` for a checked `Check` task, otherwise progress plus timer minutes minus
+    /// corrections, capped at `target`.
     pub achieved: u32,
     pub ratio: f32,
     pub status: CardStatus,
@@ -110,4 +113,17 @@ pub enum Action {
     Start(TaskId),
     Pause(TaskId),
     Undo(TaskId),
+}
+
+impl Action {
+    /// The task this action applies to.
+    pub(crate) fn task_id(&self) -> TaskId {
+        match self {
+            Action::Check(id)
+            | Action::Add(id, _)
+            | Action::Start(id)
+            | Action::Pause(id)
+            | Action::Undo(id) => *id,
+        }
+    }
 }

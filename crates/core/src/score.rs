@@ -5,7 +5,7 @@
 
 use chrono::{Duration as TimeDelta, NaiveDateTime, NaiveTime};
 
-use crate::{Card, CardStatus, Event, EventKind, Grade, Snapshot, Task, TaskKind};
+use crate::{Card, CardStatus, Event, EventKind, Grade, Snapshot, Task, TaskId, TaskKind};
 
 /// Momentum smoothing factor from ADR-0004. It becomes a user setting in M2.1.
 pub const DEFAULT_ALPHA: f32 = 0.2;
@@ -122,21 +122,29 @@ pub fn grade_for(score: f32) -> Grade {
 struct Tally {
     net_progress: i64,
     timer_minutes: f32,
+    net_correction: i64,
     running: bool,
 }
 
-fn tally_progress(task: &Task, events: &[Event], now: NaiveDateTime) -> Tally {
+/// The events of one task that count at `now`, oldest first.
+///
+/// Events later than `now` are ignored, so a log may hold the whole day while `now` moves.
+pub(crate) fn task_events(task_id: TaskId, events: &[Event], now: NaiveDateTime) -> Vec<&Event> {
     let mut relevant: Vec<&Event> = events
         .iter()
-        .filter(|event| event.task_id == task.id && event.at <= now)
+        .filter(|event| event.task_id == task_id && event.at <= now)
         .collect();
     relevant.sort_by_key(|event| event.at);
+    relevant
+}
 
+fn tally_progress(task: &Task, events: &[Event], now: NaiveDateTime) -> Tally {
     let mut net_progress = 0_i64;
     let mut timer_minutes = 0.0_f32;
+    let mut net_correction = 0_i64;
     let mut open_start: Option<NaiveDateTime> = None;
 
-    for event in relevant {
+    for event in task_events(task.id, events, now) {
         match event.kind {
             EventKind::Progress(delta) => net_progress += delta,
             EventKind::Start => open_start = Some(event.at),
@@ -145,6 +153,7 @@ fn tally_progress(task: &Task, events: &[Event], now: NaiveDateTime) -> Tally {
                     timer_minutes += minutes_between(start, event.at);
                 }
             }
+            EventKind::Correction(delta) => net_correction += delta,
         }
     }
 
@@ -155,11 +164,23 @@ fn tally_progress(task: &Task, events: &[Event], now: NaiveDateTime) -> Tally {
     Tally {
         net_progress,
         timer_minutes,
+        net_correction,
         running: open_start.is_some(),
     }
 }
 
-fn minutes_between(start: NaiveDateTime, end: NaiveDateTime) -> f32 {
+/// Card status of one task at `now`: the same value `snapshot()` puts in `Card::status`.
+pub(crate) fn task_status(task: &Task, events: &[Event], now: NaiveDateTime) -> CardStatus {
+    let tally = tally_progress(task, events, now);
+    card_status(task, &tally)
+}
+
+/// True when this task's timer has a segment that has not been paused yet.
+pub(crate) fn timer_running(task: &Task, events: &[Event], now: NaiveDateTime) -> bool {
+    tally_progress(task, events, now).running
+}
+
+pub(crate) fn minutes_between(start: NaiveDateTime, end: NaiveDateTime) -> f32 {
     let seconds = (end - start).num_seconds();
     if seconds <= 0 {
         0.0
@@ -168,9 +189,12 @@ fn minutes_between(start: NaiveDateTime, end: NaiveDateTime) -> f32 {
     }
 }
 
-/// Progress plus timer minutes, never negative and never above the target.
+/// Progress plus timer minutes minus corrections, summed first and clamped after: never negative
+/// and never above the target.
 fn achieved_amount(task: &Task, tally: &Tally) -> f32 {
-    let raw = tally.net_progress.max(0) as f32 + tally.timer_minutes;
+    let progress = tally.net_progress as f32;
+    let correction = tally.net_correction as f32;
+    let raw = (progress + tally.timer_minutes + correction).max(0.0);
     match task.kind {
         TaskKind::Check => {
             if raw >= 1.0 {
