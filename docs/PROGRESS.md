@@ -16,7 +16,7 @@ Ubah hanya dengan izin eksplisit. Keputusan strategis lintas tahap ada di `ROADM
 | Topik | Keputusan | Alasan | Tanggal |
 |---|---|---|---|
 | Loop dua peran | Planner menulis `PLAN-*`/`REVIEW-*`, eksekusi menulis kode/`REPORT-*`; kotak surat `docs/planner/STATE.md`; orkestrator `scripts/ai-loop.ps1` | memisahkan penilai dari penulis kode; giliran dibaca dari berkas, bukan dari chat (ADR-0007) | 2026-12-28 |
-| Peran fixer | Agen ketiga `fixer` masuk loop di antara executor dan planner: menjalankan `cargo check` + `cargo test`, memperbaiki maksimal dua putaran, menulis `DIAG-*`; buntu → planner (`phase: decide`) → `PAUSE-*` untuk pemilik | tes selalu jadi gerbang sebelum dinilai; konteks fixer dibatasi agar murah; keputusan fatal tetap di pemilik | 2026-12-28 |
+| Peran fixer | Agen ketiga `fixer` masuk loop di antara executor dan planner: menjalankan `cargo check` + `cargo test`, memperbaiki maksimal dua putaran, menulis `DIAG-*`; buntu → planner (`phase: decide`) → `PAUSE-*` untuk pemilik | tes selalu jadi gerbang sebelum dinilai; konteks fixer dibatasi agar murah; keputusan fatal tetap di pemilik (ADR-0008) | 2026-12-28 |
 | Ikon | Semua ikon UI dari icons-d2, SVG di-vendor di `assets/icons/`, prosedur `docs/ICONS.md` | satu bahasa visual, lisensi jelas, tanpa paket Rust resmi (ADR-0006) | 2026-12-28 |
 
 ## Bagian
@@ -102,7 +102,7 @@ Masalah di luar bagian aktif. Dicatat di sini, jangan diperbaiki sekarang.
 |---|---|---|---|---|
 | 2026-12-28 | M1.1 | Nama paket `core` berpotensi bentrok dengan crate inti Rust; perlu dikonfirmasi sebelum `cargo test -p core` | sedang | ROADMAP §9 |
 | 2026-12-28 | M1.1 | `egui_extras` fitur `svg` (untuk ikon) adalah dependensi baru; perlu konfirmasi pemilik sebelum M3.1 | sedang | ROADMAP §9 |
-| 2026-12-28 | M1.1 | Usul ADR-0008 (peran fixer dalam loop) belum bisa ditulis: `docs/adr/` berkas terlindungi, butuh izin pemilik | rendah | menunggu izin |
+| 2026-12-28 | M1.1 | Usul ADR-0008 (peran fixer dalam loop) sudah ditulis setelah pemilik memberi izin: `docs/adr/0008-peran-fixer.md` | selesai | — |
 | 2026-12-28 | M1.1 | Skrip `.ps1` dibaca PowerShell 5.1 sebagai ANSI bila tanpa BOM; em dash merusak parsing. Semua `scripts/**` ditulis ASCII | rendah | sudah ditangani di `scripts/ai-loop.ps1` |
 | 2026-12-28 | M1.1 | `cargo`/`rustc` belum terpasang saat M1.1 disiapkan; sudah dipasang rustup 1.101.0 (MSVC, profil default) dan diuji `cargo new/build/test` di direktori temp | selesai | — |
 | 2026-12-28 | M1.1 | `Cargo.lock` memuat entri wasm (`js-sys`, `wasm-bindgen`, `bumpalo`, `futures-*`) dari dependensi opsional `uuid` yang tidak diaktifkan; graf build nyata hanya chrono/num-traits/uuid/getrandom/cfg-if | rendah | tidak perlu tindakan |
