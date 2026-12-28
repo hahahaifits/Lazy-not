@@ -1,0 +1,17 @@
+PAUSE
+Bagian     : M1.1
+Sebab      : M1.1 tidak bisa mulai karena dua hal yang `ROADMAP.md` §9 dan `ADR-0005` sendiri tandai "perlu sebelum M1.1 / menunggu konfirmasi pemilik": nama paket `core` dan dependensi baru (`uuid` fitur `v7`, plus crate waktu untuk `NaiveDateTime`). `AGENTS.md` §3.1 melarang menambah dependensi tanpa konfirmasi.
+Fakta      : `cargo 1.101.0` dan `rustc 1.101.0` terpasang. Repo belum punya `Cargo.toml` root maupun `crates/`. `%USERPROFILE%\.cargo\registry` belum ada, jadi build pertama dengan dependensi butuh unduhan dari crates.io.
+
+Opsi P1 (nama paket):
+- P1-A "tetap `core`" — Langkah: paket di `crates/core` bernama `core`, `cargo test -p core` apa adanya. Dampak: nol perubahan dokumen terlindungi; `AGENTS.md` §5 tetap literal. Biaya: 0. Risiko: `core` juga nama crate inti Rust, bisa bentrok saat path `::core` dipakai; belum diuji di mesin ini karena probe butuh menulis workspace sementara di luar repo.
+- P1-B "`target-harian-core`" — Langkah: ganti nama paket/lib, lalu pemilik mengedit `AGENTS.md` §5 menjadi `cargo test -p target-harian-core`. Dampak: aman dari bentrok; nama crate di kode jadi `target_harian_core`. Biaya: satu edit berkas terlindungi + nama lebih panjang di setiap `use`. Risiko: bila hanya kode atau hanya dokumen yang diubah, perintah §5 dan kode jadi tidak sinkron.
+
+Opsi P2 (dependensi `crates/core`):
+- P2-A "setujui `uuid` + `chrono`" — Langkah: `uuid = { version = "1", features = ["v7"] }`, `chrono = "0.4"`; core tetap tidak membaca jam (milidetik + entropy disuntikkan ke konstruktor ID). Dampak: ID kanonik sesuai ADR-0005 dan tipe waktu sesuai Blueprint. Biaya: dua dependensi langsung (plus transitif), build pertama butuh jaringan. Risiko: perlu sekali `cargo tree` untuk memastikan tidak ada dependensi jaringan/platform di core.
+- P2-B "`uuid` saja, waktu ditulis sendiri" — Langkah: `uuid` disetujui, `chrono` ditolak; ganti `NaiveDateTime` dengan newtype waktu lokal di core. Dampak: menyimpang dari signature Blueprint, jadi butuh DRAFT-ADR. Biaya: kode tepi tambahan (parse/format jam, konversi tanggal). Risiko: lebih banyak kode uji untuk hal yang sudah ada di crate matang.
+- P2-C "nol dependensi" — Langkah: UUIDv7 dirakit tangan dari (ms, entropy) yang disuntikkan + newtype waktu lokal. Dampak: paling sesuai aturan keras "tanpa dependensi baru", tetapi menyimpang dari ADR-0005 yang menyebut crate `uuid` → butuh ADR baru. Biaya: sekitar 60 baris + tes ketat. Risiko: bug halus pada bit versi/varian dan urutan waktu; repo memikul kode yang seharusnya diserahkan ke crate teruji.
+
+Rekomendasi: P1-A + P2-A. Alasan: `cargo test -p core` di `AGENTS.md` §5 tetap harfiah dan tidak ada berkas terlindungi yang perlu diedit (P1-A; bila gagal, rollback ke P1-B hanya satu baris). P2-A memakai jalur yang sudah disebut `ADR-0005` dan tabel stack Blueprint, serta menjaga core murni karena waktu dan entropy tetap masuk sebagai parameter, bukan dibaca dari jam sistem.
+Catatan    : bila P1-B dipilih, planner memperbarui `PLAN-M1.1.md` (perintah verifikasi) sebelum executor mulai. Bila P2-C dipilih, planner menulis `DRAFT-ADR-<slug>.md` lebih dulu. Baris "Lingkup" M1.1 di `docs/PROGRESS.md` belum menyebut `Cargo.toml` root dan `Cargo.lock` padahal `cargo check --workspace` menuntutnya; planner mencatatnya sebagai ASUMSI A0 di PLAN, dan pemilik bisa merapikan baris itu bila mau.
+Butuh      : ya — jawab P1 dan P2. Pemilik cukup mengubah `docs/planner/STATE.md` (mis. `actor: executor` + baris `note:` berisi pilihan, contoh `note: P1-A, P2-A`) atau mengedit berkas ini.
