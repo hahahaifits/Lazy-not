@@ -1,0 +1,12 @@
+[package]
+name = "core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+# No `clock` feature on chrono: the compiler then rejects `Utc::now()`, which keeps this crate
+# free of system time. `v7` on uuid gives canonical UUIDv7; the timestamp and entropy counter
+# are injected by the caller.
+uuid = { version = "1", default-features = false, features = ["v7", "std"] }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
