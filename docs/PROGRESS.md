@@ -4,7 +4,7 @@ Legenda: `▶` aktif (hanya satu) · `✅` selesai · `⬜` belum · `⛔` gerba
 
 ## Ringkasan
 
-- Bagian aktif: M1.1: domain struct + rumus S, E(t), M, Grade
+- Bagian aktif: M1.3: event dan undo
 - Diperbarui: 2026-12-28
 - Terblokir: tidak ada
 - Gerbang tertunda (⛔): tidak ada
@@ -21,33 +21,40 @@ Ubah hanya dengan izin eksplisit. Keputusan strategis lintas tahap ada di `ROADM
 
 ## Bagian
 
-### M1.1: domain struct + rumus S, E(t), M, Grade ▶
+### M1.1: domain struct + rumus S, E(t), M, Grade ✅
 
 Tujuan: tipe domain dan fungsi murni `snapshot()` di `crates/core` menghitung S, E(t), pace, M, dan Grade sesuai vektor contoh blueprint.
 Lingkup (boleh disentuh): `crates/core/src/`, `crates/core/Cargo.toml`
 Di luar lingkup: parser CSV, tabel SQLite, UI egui, tray, notifikasi.
 Bergantung pada: tidak ada.
 Selesai bila:
-- [ ] Tipe `Task`, `Event`, `Snapshot`, `Action`, `Card`, `Grade` ada; `crates/core` tidak bergantung pada egui, SQLite, atau jam sistem.
-- [ ] `TaskId` dan `EventId` memakai UUIDv7 (`ROADMAP.md` §4).
-- [ ] Vektor uji M1 di `AGENTS.md` §5 lulus persis (S, E, pace, grade, M).
-- [ ] Hari pertama M = S; hari tanpa task tidak mengubah M.
-- [ ] Verifikasi lulus (`AGENTS.md` §5).
+- [x] Tipe `Task`, `Event`, `Snapshot`, `Action`, `Card`, `Grade` ada; `crates/core` tidak bergantung pada egui, SQLite, atau jam sistem.
+- [x] `TaskId` dan `EventId` memakai UUIDv7 (`ROADMAP.md` §4).
+- [x] Vektor uji M1 di `AGENTS.md` §5 lulus persis (S, E, pace, grade, M).
+- [x] Hari pertama M = S; hari tanpa task tidak mengubah M.
+- [x] Verifikasi lulus (`AGENTS.md` §5).
 Catatan sesi:
 - 2026-12-28: dokumen tata kelola dibuat (AGENTS, ROADMAP, PROGRESS, GLOSSARY, `docs/adr/`); kode belum ada.
 - 2026-12-28: peran planner dipisah ke `AGENTS-PLAN.md`; loop lewat `docs/planner/` + `scripts/ai-loop.ps1`; ikon icons-d2 (ADR-0006, ADR-0007); MCP `icons-d2` terpasang di `opencode.json`.
 - 2026-12-28: rustup stable 1.101.0 (MSVC) terpasang; agen ketiga `fixer` ditambahkan (tes + diagnosis, konteks minimal, eskalasi ke planner).
 - 2026-12-28: M1.1 dieksekusi (pemilik memilih P1-A + P2-A): workspace `crates/core` dengan tipe domain dan `snapshot()` murni. Tes ditulis lebih dulu (merah: `E0432 unresolved imports`), lalu hijau: `cargo test -p core` 21 tes, `cargo check --workspace`, `cargo test --workspace` semua exit 0. Rincian di `docs/planner/REPORT-M1.1.md`; menunggu `DIAG` + `REVIEW`.
+- 2026-12-28: `REVIEW-M1.1.md` verdict PASS (semua kriteria lulus, 21 tes hijau, tanpa pelanggaran aturan keras). Bagian ditutup `✅` dan M1.2 dibuka `▶`.
 
-### M1.2: parser CSV ⬜
+### M1.2: parser CSV ✅
 
-Tujuan: parser CSV di `crates/core` menerima pemisah `,` dan `;`, membuang BOM UTF-8, menolak baris salah dengan nomor baris, dan membaca `days` (rentang, tanggal, daftar `;`).
+Tujuan: parser CSV di `crates/core` menerima pemisah kolom `,` saja (titik koma hanya pemisah di dalam satu nilai, mis. `days` = `mon;thu`), membuang BOM UTF-8, menolak baris salah dengan nomor baris, dan membaca `days` (rentang, tanggal, daftar `;`).
 Selesai bila: contoh CSV blueprint terbaca; baris salah ditolak dengan nomor baris; tes di `crates/core` lulus.
+Catatan sesi:
+- 2026-12-28: M1.2 dieksekusi mengikuti KEPUTUSAN pemilik P-CSV-A: modul `crates/core/src/import.rs` (`import_csv`, `ImportRow`, `Days`, `DayEntry`, `ImportError`, `ImportOutcome`) dan 13 tes di `crates/core/tests/csv_import.rs`, ditulis tes-dulu (merah `E0432`), lalu hijau. `crates/core/Cargo.toml` menambah `csv = "1.4.0"`; `cargo tree -p core -e normal` = `csv` 1.4.0 + `csv-core`/`memchr`/`itoa`/`ryu`/`serde_core`. Rincian di `docs/planner/REPORT-M1.2.md`; menunggu `DIAG` + `REVIEW`.
+- 2026-12-28: `REVIEW-M1.2.md` verdict REWORK (nomor baris galat bukan baris fisik untuk CRLF dan baris kosong). Perbaikan mengikuti bagian "Revisi REWORK" `PLAN-M1.2.md`: `physical_line()` di `import.rs` menghitung baris dari teks asli (offset `csv` dimajukan melewati terminator, `\r\n`/`\n`/`\r` = satu pemisah), empat tes nomor baris ditulis lebih dulu (merah: 2→3, 3→5, 5→6, 1→2), lalu hijau. Ditambah assert `kind` pada contoh Blueprint, kasus `target` kosong/`0` untuk `duration`, dan tes baris salah setelah nilai berkutip multi-baris. `cargo test -p core` 39 tes, `check`/`test --workspace`, `clippy -D warnings`, `fmt --check` exit 0. Rincian di `docs/planner/REPORT-M1.2.md`.
+- 2026-12-28: `REVIEW-M1.2.md` verdict PASS (semua kriteria lulus, 39 tes hijau, tanpa pelanggaran aturan keras; nomor baris fisik diverifikasi planner dengan 20 input adversarial). Bagian ditutup `✅` dan M1.3 dibuka `▶`.
 
-### M1.3: event dan undo ⬜
+### M1.3: event dan undo ▶
 
 Tujuan: `event` progres/mulai/jeda/koreksi di `crates/core`; undo sebagai koreksi negatif.
 Selesai bila: undo mengembalikan angka sebelumnya; tidak ada jalur ubah/hapus event; tes lulus.
+Catatan sesi:
+- 2026-12-28: M1.3 mengikuti `PLAN-M1.3.md` dan asumsi A-UNDO-1..4 di dalamnya. Tes ditulis lebih dulu di `crates/core/tests/actions.rs` (9 tes) dan MERAH (exit 1: `E0432` untuk `core::record_action`/`core::ActionError`, tiga `E0599` untuk `EventKind::Correction`), lalu implementasi: `EventKind::Correction(i64)` sebagai jenis keempat, modul `crates/core/src/action.rs` (`record_action`, `ActionError`), `Action::task_id()` internal, dan `achieved_amount` di `score.rs` kini menjumlah dulu (`progress + menit timer + koreksi`) baru menjepit 0..target. `cargo test -p core` 48 tes (0+9+5+18+5+11); 21 tes M1.1 dan 18 tes M1.2 hijau tanpa diubah. `check`/`test --workspace`, `clippy -D warnings`, `fmt --check` exit 0. Rincian dan deviasi di `docs/planner/REPORT-M1.3.md`; menunggu `DIAG` + `REVIEW`.
 
 ### M2.1: skema SQLite dan migrasi ⬜
 
@@ -107,4 +114,7 @@ Masalah di luar bagian aktif. Dicatat di sini, jangan diperbaiki sekarang.
 | 2026-12-28 | M1.1 | `cargo`/`rustc` belum terpasang saat M1.1 disiapkan; sudah dipasang rustup 1.101.0 (MSVC, profil default) dan diuji `cargo new/build/test` di direktori temp | selesai | — |
 | 2026-12-28 | M1.1 | `Cargo.lock` memuat entri wasm (`js-sys`, `wasm-bindgen`, `bumpalo`, `futures-*`) dari dependensi opsional `uuid` yang tidak diaktifkan; graf build nyata hanya chrono/num-traits/uuid/getrandom/cfg-if | rendah | tidak perlu tindakan |
 | 2026-12-28 | M1.1 | Baris "Lingkup (boleh disentuh)" M1.1 belum menyebut `Cargo.toml` root dan `Cargo.lock` padahal `cargo check --workspace` menuntutnya (ASUMSI A0 di PLAN) | rendah | pemilik/planner merapikan baris itu |
+| 2026-12-28 | M1.2 | `ROADMAP.md` §4 baris "Impor CSV" masih menyebut "menerima pemisah `,` dan `;`", bertentangan dengan KEPUTUSAN pemilik 2026-12-28 (pemisah kolom hanya `,`). Executor tidak boleh mengedit `ROADMAP.md`. Parser mengikuti keputusan pemilik, bukan baris basi itu | rendah | pemilik memperbarui `ROADMAP.md` §4 |
 | 2026-12-28 | M1.1 | Dua giliran `executor` berjalan bersamaan (sesi loop dan sesi manual) sehingga sesi kedua menimpa `crates/core/tests/ids.rs` dan menambah `tests/snapshot.rs` saat sesi pertama menulis REPORT. Berkas dipulihkan persis dari snapshot (`ids.rs` = blob `7326fe7`), berkas tambahan dipindahkan ke temp; `cargo test -p core` 21 tes hijau dan `cargo check --workspace` exit 0 setelah pemulihan | sedang | perlu aturan orkestrator: satu giliran per bagian (keputusan pemilik) |
+| 2026-12-28 | M1.2 | `TaskId::new`/`EventId::new` tidak deterministik: `Uuid::new_v7` (uuid 1.30.0) mengisi bit sisa dengan RNG OS, padahal doc `crates/core/src/id.rs:3-4` menyatakan tidak ada sumber acak dan entropi disuntikkan pemanggil. Tidak melanggar keputusan terkunci (ID tetap UUIDv7 lokal), tetapi doc menyesatkan; tes tidak boleh mengandalkan ID dari `(millis, entropy)` dan sudah mengikuti batasan itu di M1.3 | rendah | `id.rs` diperbaiki di bagian lain (bukan lingkup M1.3) |
+| 2026-12-28 | M1.2 | Nilai `days` berkutip (`"mon;thu"`) diterima dan terbaca sebagai dua entri, padahal `PLAN-M1.2.md` menulis nilai `days` tidak boleh dikutip. Aturan 9 brief menyerahkan kutipan ke crate `csv`, jadi perilaku ini dianggap benar; butuh kalimat tegas di brief impor berikutnya bila kutipan harus ditolak | rendah | brief M2.2 (impor dengan pratinjau) |
