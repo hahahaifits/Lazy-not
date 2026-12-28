@@ -167,6 +167,11 @@ function Invoke-OneTurn {
 
     # Orkestrator pemegang kenaikan cycle: satu siklus = satu giliran eksekusi/fixer.
     $after = Read-State
+    if ($DryRun) {
+        Write-Host "STATE tidak disentuh (dry-run); giliran berikutnya: $($after.actor)" -ForegroundColor Yellow
+        return $true
+    }
+
     if ($actorBefore -eq 'executor' -or $actorBefore -eq 'fixer') {
         $after.cycle = [string]([int]$after.cycle + 1)
     }
