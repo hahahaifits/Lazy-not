@@ -20,3 +20,12 @@ Rekomendasi: P-SQL-A + P-TZ-A. Alasan: P-SQL-A mengikuti Blueprint dan menghilan
 Catatan    : 1. Untuk `PLAN-M2.1.md` (planner), bukan keputusan pemilik: (a) koreksi hanya boleh dibuat lewat `record_action`, jangan lewat jalur store sendiri — tanda `Correction` tidak dijaga di sisi baca (Celah 2 `REVIEW-M1.3.md`); (b) store harus memberi `record_action`/`snapshot` himpunan event Hari yang sama, karena undo tidak mengenal batas Hari (Celah 5); (c) cara menegakkan append-only (API saja atau ditambah trigger `RAISE(ABORT)` untuk `UPDATE`/`DELETE`) diputuskan di PLAN.
              2. M1.3 sudah PASS. `docs/PROGRESS.md` masih menandai M1.3 `▶`; executor berikutnya menutup M1.3 (`✅`) dan membuka M2.1 (`▶`) sebelum menjalankan brief M2.1. Jangan jalankan M2.1 sebelum `PLAN-M2.1.md` ada.
 Butuh      : ya — pilih P-SQL dan P-TZ. Pemilik cukup mengubah `docs/planner/STATE.md` (`note:` berisi pilihan, mis. `note: P-SQL-A + P-TZ-A`, dan `actor: planner, phase: plan`) atau mengedit berkas ini. Setelah itu planner menulis `PLAN-M2.1.md`.
+
+KEPUTUSAN  : pemilik memilih **P-SQL-A + P-TZ-A** pada 2026-12-29. `rusqlite` dengan fitur `bundled` disetujui untuk `crates/store`; `event.at` disimpan sebagai teks waktu lokal `YYYY-MM-DD HH:MM:SS` tanpa kolom zona. STATE diarahkan ke planner (`phase: plan`) karena `PLAN-M2.1.md` belum ada.
+Fakta uji  : dijalankan di workspace sementara di luar repo: `rusqlite` 0.37.0 + `libsqlite3-sys` 0.35.0, SQLite 3.50.2.
+              - `bundled` terkompilasi di mesin ini dengan toolchain MSVC 1.101.0 dalam 25 detik; tidak perlu `sqlite3.dll` terpisah, jadi kelas kegagalan "SQLite sistem tidak ada" hilang.
+              - Trigger `BEFORE UPDATE` dan `BEFORE DELETE` berisi `RAISE(ABORT, 'event is append-only')` menolak kedua operasi; jumlah baris tidak berubah setelah percobaan, jadi append-only bisa ditegakkan skema, bukan hanya disiplin API.
+              - `at` sebagai teks `YYYY-MM-DD HH:MM:SS`: `ORDER BY at` menghasilkan urutan kronologis yang benar, sehingga P-TZ-A tidak menambah kolom atau konversi.
+              - `SUM(delta)` dengan koreksi negatif (`-1`) menghasilkan nilai bersih yang benar; undo tidak butuh jalur khusus di skema.
+              - Dependensi transitif normal: `libsqlite3-sys` 0.35.0, `bitflags` 2.13.2, `fallible-iterator` 0.3.0, `fallible-streaming-iterator` 0.1.9, `hashlink` 0.10.0, `smallvec` 1.16.7.
+              - Batas bukti: versi yang diuji 0.37.0. Bila planner memilih versi lain, angka 25 detik dan versi SQLite di atas tidak berlaku dan harus dicek ulang.
