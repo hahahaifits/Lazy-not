@@ -94,11 +94,11 @@ Dimensi yang diperiksa: fungsional · keandalan · keamanan · performa · kompa
 
 ## 9. Terbuka
 
+Catatan keputusan 2026-12-28: paket `crates/core` tetap bernama `core`, dan dependensi `uuid` (fitur `v7`, `std`) + `chrono` (tanpa fitur `clock`) disetujui untuk M1.1. Rincian dan buktinya di `docs/planner/PAUSE-M1.1.md` bagian KEPUTUSAN. Daftar di bawah hanya berisi yang masih terbuka.
+
 - Desain sinkronisasi cloud (konflik `event`, auth, enkripsi, identitas perangkat) — butuh ADR baru sebelum tahap cloud dimulai.
 - Zona waktu penyimpanan `event`: simpan UTC lalu konversi memakai zona perangkat, atau simpan waktu lokal — perlu sebelum M2.
-- Penambahan crate `uuid` (fitur `v7`) sebagai dependensi baru — perlu konfirmasi sebelum M1.1.
 - Pemuatan ikon: `egui_extras` fitur `svg` sebagai dependensi baru, atau rasterisasi SVG saat build — perlu konfirmasi sebelum M3.1.
-- Nama paket `core` berpotensi bentrok dengan crate inti Rust; konfirmasi nama paket (`target-harian-core`?) — perlu sebelum M1.1.
 - Versi minimum Windows yang didukung dan mesin uji — perlu sebelum M5.
 - Nama produk/repo final (sekarang "Target Harian"; folder kerja `Project_LazyNot`).
 - Apakah `Blueprint aplikasi target harian.md` tetap di root sebagai acuan atau dipindah ke `docs/` setelah v0.1.
