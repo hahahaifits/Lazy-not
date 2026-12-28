@@ -128,7 +128,9 @@ function Invoke-Turn($state) {
     try {
         # Out-Host keeps the turn transcript on the console instead of turning it
         # into the function's return value, which would corrupt the exit code.
-        & opencode @runArgs $prompt 2>&1 | Out-Host
+        # stderr is deliberately not merged: with ErrorActionPreference=Stop every
+        # stderr line from a native command becomes a terminating error.
+        & opencode @runArgs $prompt | Out-Host
         $code = $LASTEXITCODE
     }
     finally {
