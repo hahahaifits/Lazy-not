@@ -37,6 +37,7 @@ Catatan sesi:
 - 2026-12-28: dokumen tata kelola dibuat (AGENTS, ROADMAP, PROGRESS, GLOSSARY, `docs/adr/`); kode belum ada.
 - 2026-12-28: peran planner dipisah ke `AGENTS-PLAN.md`; loop lewat `docs/planner/` + `scripts/ai-loop.ps1`; ikon icons-d2 (ADR-0006, ADR-0007); MCP `icons-d2` terpasang di `opencode.json`.
 - 2026-12-28: rustup stable 1.101.0 (MSVC) terpasang; agen ketiga `fixer` ditambahkan (tes + diagnosis, konteks minimal, eskalasi ke planner).
+- 2026-12-28: M1.1 dieksekusi (pemilik memilih P1-A + P2-A): workspace `crates/core` dengan tipe domain dan `snapshot()` murni. Tes ditulis lebih dulu (merah: `E0432 unresolved imports`), lalu hijau: `cargo test -p core` 21 tes, `cargo check --workspace`, `cargo test --workspace` semua exit 0. Rincian di `docs/planner/REPORT-M1.1.md`; menunggu `DIAG` + `REVIEW`.
 
 ### M1.2: parser CSV ⬜
 
@@ -104,3 +105,6 @@ Masalah di luar bagian aktif. Dicatat di sini, jangan diperbaiki sekarang.
 | 2026-12-28 | M1.1 | Usul ADR-0008 (peran fixer dalam loop) belum bisa ditulis: `docs/adr/` berkas terlindungi, butuh izin pemilik | rendah | menunggu izin |
 | 2026-12-28 | M1.1 | Skrip `.ps1` dibaca PowerShell 5.1 sebagai ANSI bila tanpa BOM; em dash merusak parsing. Semua `scripts/**` ditulis ASCII | rendah | sudah ditangani di `scripts/ai-loop.ps1` |
 | 2026-12-28 | M1.1 | `cargo`/`rustc` belum terpasang saat M1.1 disiapkan; sudah dipasang rustup 1.101.0 (MSVC, profil default) dan diuji `cargo new/build/test` di direktori temp | selesai | — |
+| 2026-12-28 | M1.1 | `Cargo.lock` memuat entri wasm (`js-sys`, `wasm-bindgen`, `bumpalo`, `futures-*`) dari dependensi opsional `uuid` yang tidak diaktifkan; graf build nyata hanya chrono/num-traits/uuid/getrandom/cfg-if | rendah | tidak perlu tindakan |
+| 2026-12-28 | M1.1 | Baris "Lingkup (boleh disentuh)" M1.1 belum menyebut `Cargo.toml` root dan `Cargo.lock` padahal `cargo check --workspace` menuntutnya (ASUMSI A0 di PLAN) | rendah | pemilik/planner merapikan baris itu |
+| 2026-12-28 | M1.1 | Dua giliran `executor` berjalan bersamaan (sesi loop dan sesi manual) sehingga sesi kedua menimpa `crates/core/tests/ids.rs` dan menambah `tests/snapshot.rs` saat sesi pertama menulis REPORT. Berkas dipulihkan persis dari snapshot (`ids.rs` = blob `7326fe7`), berkas tambahan dipindahkan ke temp; `cargo test -p core` 21 tes hijau dan `cargo check --workspace` exit 0 setelah pemulihan | sedang | perlu aturan orkestrator: satu giliran per bagian (keputusan pemilik) |

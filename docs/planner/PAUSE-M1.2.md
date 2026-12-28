@@ -1,0 +1,14 @@
+PAUSE
+Bagian     : M1.2
+Sebab      : Parser CSV butuh keputusan dependensi sebelum executor mulai; `AGENTS.md` §3.1 melarang menambah dependensi tanpa konfirmasi pemilik, dan `crates/core` sekarang hanya memuat `uuid` + `chrono` yang disetujui khusus untuk M1.1.
+Fakta      : Blueprint baris 185 mencantumkan `csv` + `serde` di tabel stack, tetapi itu rencana stack, bukan persetujuan per bagian. Contoh CSV memakai 8 kolom (`title,category,type,target,unit,due_time,weight,days`); kolom `days` bisa berisi `;` (mis. `mon;thu`) sehingga bertabrakan dengan pemisah `;` yang umum di Excel regional Indonesia — aturan penyelesaiannya ada di `PLAN-M1.2.md` A2. Core tetap murni: parser hanya menerima teks, tanpa berkas, jam, atau SQLite.
+
+Opsi P-CSV:
+- P-CSV-A "crate `csv` di core" — Langkah: tambahkan `csv` 1.x (versi persis perlu dicek) ke `crates/core/Cargo.toml`, baca dengan `StringRecord` (tanpa derive serde), deteksi pemisah dan buang BOM sendiri, lalu validasi per baris. Dampak: kutipan ganda, CRLF, dan garis miring dalam tanda kutip ditangani crate teruji; kode bagian ini tinggal validasi + pemetaan tipe. Biaya: satu dependensi langsung; jumlah dependensi transitif dan apakah `serde` ikut perlu dicek dengan `cargo tree` saat disetujui. Risiko: core sedikit lebih berat; kesalahan pemakaian crate (bukan bug parser) tetap mungkin.
+- P-CSV-B "parser tangan, tanpa dependensi" — Langkah: tulis pemecah baris sendiri (~120 baris + tes): BOM, deteksi pemisah, dukungan tanda kutip ganda, nomor baris, validasi. Dampak: nol dependensi baru, core tetap paling ringan. Biaya: satu modul yang harus dirawat dan diuji tepinya (kutipan, CRLF, kutipan tak tertutup). Risiko: bug halus pada tanda kutip/CRLF yang justru muncul di CSV Excel nyata; ini kelas kode yang biasanya diserahkan ke crate teruji.
+
+Rekomendasi: P-CSV-A. Alasan: konsisten dengan keputusan P2-A di M1.1 (pakai crate matang untuk hal yang mudah salah), Blueprint sendiri sudah menaruh `csv` di stack, dan seluruh risiko tanda kutip/CRLF pindah ke crate yang teruji; kemurnian core tidak berubah karena parser hanya menerima teks.
+Catatan    : 1. Bila `csv` ditolak, planner menulis ulang `PLAN-M1.2.md` untuk P-CSV-B (kriteria kutipan/CRLF tetap sama, hanya "Aturan parser" butir 9 yang perlu dipertegas).
+             2. `PLAN-M1.2.md` A2 (daftar `days` berisi `;` wajib dikutip pada berkas berpemisah `;`) adalah tafsiran planner atas Blueprint; bila pemilik ingin aturan lain, tulis di `note:` dan PLAN diperbarui.
+             3. Dua Temuan lama yang masih menunggu pemilik, tidak menghalangi M1.2: baris "Lingkup (boleh disentuh)" M1.1 di `docs/PROGRESS.md:27` belum menyebut `Cargo.toml` root/`Cargo.lock`; dan aturan "satu giliran per bagian" setelah dua sesi executor sempat berjalan bersamaan.
+Butuh      : ya — pilih P-CSV. Pemilik cukup mengubah `docs/planner/STATE.md` (`actor: executor` + `note:` berisi pilihan, mis. `note: P-CSV-A`) atau mengedit berkas ini.
