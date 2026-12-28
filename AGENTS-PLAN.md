@@ -197,5 +197,4 @@ Batas otomatis:
 ## 10. Lintas alat
 
 - OpenCode: agen `planner` di `.opencode/agents/planner.md`; rekan satu loop: `executor` dan `fixer` di folder yang sama.
-- Gemini CLI: `GEMINI.md` hanya menunjuk ke berkas ini.
 - Jangan menyalin isi dokumen ini ke berkas lain; satu sumber, banyak penunjuk.
