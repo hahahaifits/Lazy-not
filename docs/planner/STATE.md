@@ -1,7 +1,7 @@
 # STATE
 
-actor: owner
-phase: blocked
+actor: planner
+phase: plan
 section: M1.2
 cycle: 3
 max_cycles: 12
@@ -11,5 +11,5 @@ report: -
 review: docs/planner/REVIEW-M1.1.md
 verdict: PASS
 updated: 2026-12-28
-note: M1.1 PASS (check+test exit 0, 21 tes, dijalankan ulang planner; DIAG cocok). Giliran planner menulis REVIEW-M1.1, PLAN-M1.2, PAUSE-M1.2. Pemilik perlu memilih P-CSV (dependensi CSV) sebelum executor mulai M1.2; sisa temuan M1.1 ada di REVIEW bagian Celah
 pause: docs/planner/PAUSE-M1.2.md
+note: P-CSV-A disetujui pemilik: crate csv 1.4.0 (lihat fakta uji di PAUSE-M1.2 KEPUTUSAN). Tafsiran pemisah diganti oleh pemilik: pemisah kolom hanya koma, titik koma hanya pemisah di dalam satu nilai sehingga mon;thu tidak dikutip dan deteksi pemisah otomatis dibatalkan. Planner memperbarui PLAN-M1.2 (A2 + aturan parser + BOM wajib dibuang sendiri + flexible(false)) lalu serahkan ke executor

@@ -12,3 +12,11 @@ Catatan    : 1. Bila `csv` ditolak, planner menulis ulang `PLAN-M1.2.md` untuk P
              2. `PLAN-M1.2.md` A2 (daftar `days` berisi `;` wajib dikutip pada berkas berpemisah `;`) adalah tafsiran planner atas Blueprint; bila pemilik ingin aturan lain, tulis di `note:` dan PLAN diperbarui.
              3. Dua Temuan lama yang masih menunggu pemilik, tidak menghalangi M1.2: baris "Lingkup (boleh disentuh)" M1.1 di `docs/PROGRESS.md:27` belum menyebut `Cargo.toml` root/`Cargo.lock`; dan aturan "satu giliran per bagian" setelah dua sesi executor sempat berjalan bersamaan.
 Butuh      : ya — pilih P-CSV. Pemilik cukup mengubah `docs/planner/STATE.md` (`actor: executor` + `note:` berisi pilihan, mis. `note: P-CSV-A`) atau mengedit berkas ini.
+
+KEPUTUSAN  : pemilik memilih **P-CSV-A** (crate `csv`) pada 2026-12-28, dan **menolak tafsiran pemisah di A2**. Aturan yang berlaku: pemisah kolom CSV hanya koma `,`; titik koma `;` bukan pemisah kolom melainkan pemisah di dalam satu nilai (mis. `dd,mm,yyyy;birth_place` atau `mon;thu`), jadi nilai ber-`;` tidak perlu dikutip dan tidak boleh memicu deteksi pemisah otomatis. STATE diarahkan ke planner (`phase: plan`) karena `PLAN-M1.2.md` harus memperbarui A2 dan aturan parser sebelum executor mulai.
+Fakta uji  : dijalankan di workspace sementara di luar repo, `csv` 1.4.0.
+              - Dependensi transitif normal: `csv-core` 0.1.13, `memchr` 2.8.4, `itoa` 1.0.19, `ryu` 1.0.23, `serde_core` 1.0.230. Jadi `serde_core` tetap ikut walau tanpa derive; tidak perlu fitur serde sendiri.
+              - Baris `Baca jurnal,Belajar,Count,10,sesi,19:30,3,mon;thu` terbaca 8 kolom dan kolom `days` bernilai `mon;thu` utuh tanpa dikutip — tafsiran A2 tidak diperlukan.
+              - Nilai berkutip berisi koma (`"Baca, jurnal"`) terbaca benar sebagai satu kolom.
+              - BOM **tidak** dibuang oleh crate: header pertama menjadi `"\u{feff}title"`. Parser core wajib membuang BOM sendiri sebelum menyerahkan teks ke crate.
+              - Kutipan tak tertutup tidak diterima diam-diam: dengan `flexible(false)` keluar galat `found record with 1 fields, but the previous record has 2 fields` beserta nomor baris dan byte, sehingga kutipan yang menelan sisa baris tetap terdeteksi lewat jumlah kolom.
