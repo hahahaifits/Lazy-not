@@ -126,7 +126,9 @@ function Invoke-Turn($state) {
     Write-Host ">> opencode run --agent $agent (bagian $($state.section), siklus $($state.cycle))" -ForegroundColor Cyan
     Push-Location -LiteralPath $RepoRoot
     try {
-        & opencode @runArgs $prompt
+        # Out-Host keeps the turn transcript on the console instead of turning it
+        # into the function's return value, which would corrupt the exit code.
+        & opencode @runArgs $prompt 2>&1 | Out-Host
         $code = $LASTEXITCODE
     }
     finally {
@@ -149,10 +151,18 @@ function Invoke-OneTurn {
     }
 
     $actorBefore = $state.actor
+    $phaseBefore = $state.phase
     $code = Invoke-Turn $state
     if ($code -ne 0) {
-        Write-Host "berhenti: giliran gagal (kode $code)" -ForegroundColor Red
-        return $false
+        # A turn can settle the mailbox and still exit non-zero (for example when
+        # the agent hands over to the owner). Only treat it as failure when the
+        # STATE was left untouched.
+        $probe = Read-State
+        if ($probe.actor -eq $actorBefore -and $probe.phase -eq $phaseBefore) {
+            Write-Host "berhenti: giliran gagal (kode $code)" -ForegroundColor Red
+            return $false
+        }
+        Write-Host "catatan: giliran $actorBefore keluar dengan kode $code, tetapi STATE sudah berpindah ke actor=$($probe.actor) phase=$($probe.phase)" -ForegroundColor Yellow
     }
 
     # Orkestrator pemegang kenaikan cycle: satu siklus = satu giliran eksekusi/fixer.
