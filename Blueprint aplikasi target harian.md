@@ -112,7 +112,7 @@ Kerjakan tugas,Akademik,duration,45,menit,13:45,3,mon;thu
 - Kolom wajib: `title`, `category`, `type` (`check`, `count`, `duration`), `target`.
 - `target` boleh kosong untuk `check`. `weight` default 1.
 - `days` berupa rentang (`mon-fri`) , tanggal sekali jalan (YYYY-MM-DD), atau daftar dipisah `;`.
-- Excel dengan regional Indonesia sering menyimpan CSV memakai `;`. Importer perlu mengenali `,` dan `;`, serta membuang BOM UTF-8.
+- Excel dengan regional Indonesia sering menyimpan CSV memakai `;`. Importer memakai `,` sebagai pemisah kolom dan membuang BOM UTF-8; berkas berpemisah `;` harus disimpan ulang sebagai koma, sedangkan `;` di dalam satu nilai (mis. `mon;thu`) dibiarkan utuh.
 - Baris salah ditolak dengan nomor barisnya, dan ada pratinjau sebelum disimpan.
 
 | Tabel | Isi | Aturan |
