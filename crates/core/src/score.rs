@@ -139,7 +139,7 @@ pub fn next_grade(score: f32) -> Option<(Grade, f32)> {
 }
 
 /// What the event log says about one task at `now`.
-struct Tally {
+pub(crate) struct Tally {
     net_progress: i64,
     timer_minutes: f32,
     net_correction: i64,
@@ -158,7 +158,7 @@ pub(crate) fn task_events(task_id: TaskId, events: &[Event], now: NaiveDateTime)
     relevant
 }
 
-fn tally_progress(task: &Task, events: &[Event], now: NaiveDateTime) -> Tally {
+pub(crate) fn tally_progress(task: &Task, events: &[Event], now: NaiveDateTime) -> Tally {
     let mut net_progress = 0_i64;
     let mut timer_minutes = 0.0_f32;
     let mut net_correction = 0_i64;
@@ -228,7 +228,7 @@ fn achieved_amount(task: &Task, tally: &Tally) -> f32 {
 }
 
 /// r_i, always inside 0..=1.
-fn completion_ratio(task: &Task, tally: &Tally) -> f32 {
+pub(crate) fn completion_ratio(task: &Task, tally: &Tally) -> f32 {
     let achieved = achieved_amount(task, tally);
     match task.kind {
         TaskKind::Check => {

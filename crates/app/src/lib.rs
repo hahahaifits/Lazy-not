@@ -10,6 +10,7 @@ pub mod form;
 pub mod hud;
 pub mod icons;
 pub mod import_screen;
+pub mod stats;
 
 /// The window itself, re-exported so the binary only names one type.
 pub use app::TargetHarianApp;

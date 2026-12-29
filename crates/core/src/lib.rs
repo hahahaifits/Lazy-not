@@ -9,6 +9,7 @@ mod id;
 mod import;
 mod model;
 mod score;
+mod stats;
 
 pub use action::{record_action, ActionError};
 pub use day::day_of;
@@ -19,3 +20,7 @@ pub use import::{
 };
 pub use model::{Action, Card, CardStatus, Event, EventKind, Grade, Snapshot, Task, TaskKind};
 pub use score::{grade_for, next_grade, snapshot, DEFAULT_ALPHA};
+pub use stats::{
+    active_days, category_scores, day_score, focus_minutes, last_seven, records, CategoryScore,
+    DayScore, Records, WeekEntry,
+};

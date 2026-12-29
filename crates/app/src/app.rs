@@ -11,8 +11,8 @@ use std::time::Duration;
 
 use chrono::{Duration as TimeDelta, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use core::{
-    day_of, parse_days_text, record_action, snapshot, Action, Event, EventId, ImportOutcome,
-    ImportRow, Snapshot, TaskId,
+    category_scores, day_of, day_score, focus_minutes, last_seven, parse_days_text, record_action,
+    snapshot, Action, DayScore, Event, EventId, ImportOutcome, ImportRow, Snapshot, TaskId,
 };
 use eframe::egui;
 use store::{DayData, NewDayTask, Store, StoreError, TemplateRecord};
@@ -22,6 +22,7 @@ use crate::form::{self, TaskForm};
 use crate::hud;
 use crate::icons::Icon;
 use crate::import_screen::{self, ImportState};
+use crate::stats;
 
 /// Environment variable that points the app at another database file.
 pub const DB_ENV: &str = "TARGET_HARIAN_DB";
@@ -53,11 +54,17 @@ pub struct TargetHarianApp {
     templates: Vec<TemplateRecord>,
     /// Momentum of the last past Hari that had tasks, scored once per Hari change (R4).
     prev_momentum: Option<f32>,
+    /// Score and focus minutes of every past Hari that had tasks; written together with
+    /// `prev_momentum` and `history_day`, so a failed history read leaves the old cache behind.
+    past: Vec<DayScore>,
     /// The Hari `prev_momentum` was scored for; left behind when a history read fails, so the
     /// failed read is retried and one Hari's momentum is never lent to another (R-1).
     history_day: Option<NaiveDate>,
     /// The last computed board; `ui` draws this and nothing else.
     snapshot: Option<Snapshot>,
+    /// The statistics block of the last published board, computed in `publish_board` from the
+    /// cached rows and the cached history, so `draw` never counts anything (PLAN M4.2 R5).
+    stats: Option<stats::StatsStrip>,
     /// User-facing failure of the last pass, shown instead of the board.
     failure: Option<String>,
     /// User-facing verdict of the last click, shown above the board once and then dropped.
@@ -93,8 +100,10 @@ impl Default for TargetHarianApp {
             data: None,
             templates: Vec::new(),
             prev_momentum: None,
+            past: Vec::new(),
             history_day: None,
             snapshot: None,
+            stats: None,
             failure: None,
             notice: None,
             queue: Vec::new(),
@@ -126,6 +135,11 @@ impl TargetHarianApp {
     /// The board of the last completed pass, for drawing and for the headless test.
     pub fn snapshot(&self) -> Option<&Snapshot> {
         self.snapshot.as_ref()
+    }
+
+    /// The statistics block of the last published board, for drawing and for the headless test.
+    pub fn stats(&self) -> Option<&stats::StatsStrip> {
+        self.stats.as_ref()
     }
 
     /// The failure of the last pass, if it left the board without data.
@@ -334,15 +348,16 @@ impl TargetHarianApp {
             }
         }
 
-        // Yesterday's momentum is scored from the history only when the cached Hari changes: no
-        // past Hari can move while the same Hari stays cached, so a write on this Hari does not
-        // need it again (R4). `history_day` moves only on success, so a failed read leaves the old
-        // Hari's momentum behind and the next pass tries again instead of showing it as this
-        // Hari's (R-1).
+        // Yesterday's momentum and every past Hari's score come from one history pass, run only
+        // when the cached Hari changes: no past Hari can move while the same Hari stays cached, so
+        // a write on this Hari does not need it again (R4). `history_day` moves only on success, so
+        // a failed read leaves the old cache behind and the next pass tries again instead of
+        // showing it as this Hari's (R-1).
         if self.history_day != Some(day) {
-            match previous_momentum(store, day, self.day_start_hour) {
-                Ok(previous) => {
-                    self.prev_momentum = previous;
+            match past_history(store, day, self.day_start_hour) {
+                Ok(past) => {
+                    self.prev_momentum = past.momentum;
+                    self.past = past.days;
                     self.history_day = Some(day);
                     self.history_loads += 1;
                 }
@@ -409,7 +424,25 @@ impl TargetHarianApp {
         let Some(data) = &self.data else {
             return;
         };
-        self.snapshot = Some(snapshot(&data.tasks, &data.events, self.prev_momentum, now));
+        let scored = snapshot(&data.tasks, &data.events, self.prev_momentum, now);
+        // The running Hari's own numbers, from the same cached rows: one `day_score` and one
+        // per-category sweep, counted here and never while drawing (R5). A Hari without tasks has
+        // no day score, so it stays a dash in the window and its category block is skipped (R7).
+        let today = if data.tasks.is_empty() {
+            None
+        } else {
+            Some(day_score(day, &data.tasks, &data.events, now))
+        };
+        let mut recorded = self.past.clone();
+        if let Some(today) = today {
+            recorded.push(today);
+        }
+        let week = last_seven(day, &recorded);
+        let categories = category_scores(&data.tasks, &data.events, now);
+        let strip = stats::build(&categories, &week, today.as_ref(), &recorded);
+
+        self.snapshot = Some(scored);
+        self.stats = Some(strip);
         self.failure = None;
     }
 
@@ -464,6 +497,11 @@ impl TargetHarianApp {
                 // the meters and the empty board sentence (R7).
                 hud::draw(ui, snapshot);
                 board::draw(ui, snapshot, &mut self.amounts, &mut intents);
+                // The statistics block sits under the board, so it stays visible when the board is
+                // just the empty sentence (PLAN M4.2 R7).
+                if let Some(strip) = &self.stats {
+                    stats::draw(ui, strip);
+                }
             }
             None => {
                 let tint = ui.visuals().weak_text_color();
@@ -520,26 +558,39 @@ fn load_day(
     Ok((data, templates))
 }
 
-/// Momentum of the last past Hari that recorded a task, or `None` when there is none.
+/// What one history pass yields: the momentum of the last past Hari that had tasks, and one score
+/// per past Hari for the statistics block (PLAN M4.2 R4).
+struct PastHistory {
+    momentum: Option<f32>,
+    days: Vec<DayScore>,
+}
+
+/// Scores every past Hari that recorded a task, oldest first, and returns them with the momentum of
+/// the last one; `None` when no earlier Hari has a score.
 ///
-/// Past Haris are scored oldest first, each at its own end, and each momentum feeds the next Hari
-/// (PLAN R5, A-HISTORY): a Hari without day tasks never appears here, so it cannot change M.
-/// Everything is a read: the caller writes no row while looking at the history (R8).
-fn previous_momentum(
-    store: &Store,
-    day: NaiveDate,
-    day_start_hour: u32,
-) -> Result<Option<f32>, String> {
-    let mut previous: Option<f32> = None;
+/// Each past Hari is read once and scored once at its own end, and each momentum feeds the next Hari
+/// (PLAN M4.1 R5, A-HISTORY): a Hari without day tasks never appears here, so it cannot change M.
+/// The single `snapshot` of a Hari serves both the momentum chain and that Hari's `DayScore`, so no
+/// Hari is read or scored twice (PLAN M4.2 R4). Everything is a read: the caller writes no row while
+/// looking at the history (R8).
+fn past_history(store: &Store, day: NaiveDate, day_start_hour: u32) -> Result<PastHistory, String> {
+    let mut momentum: Option<f32> = None;
+    let mut days: Vec<DayScore> = Vec::new();
     for past in store.days_with_tasks().map_err(read_message)? {
         if past >= day {
             continue;
         }
         let data = store.day_data(past).map_err(read_message)?;
         let end = day_end(past, day_start_hour);
-        previous = Some(snapshot(&data.tasks, &data.events, previous, end).momentum);
+        let scored = snapshot(&data.tasks, &data.events, momentum, end);
+        momentum = Some(scored.momentum);
+        days.push(DayScore {
+            day: past,
+            score: scored.score,
+            focus_minutes: focus_minutes(&data.events, end),
+        });
     }
-    Ok(previous)
+    Ok(PastHistory { momentum, days })
 }
 
 /// The last representable instant of one Hari: the next Hari's start minus one second.
