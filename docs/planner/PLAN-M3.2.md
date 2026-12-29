@@ -40,7 +40,7 @@ Selesai bila    : - Kontrol: tes tanpa jendela memastikan kartu Cek punya tepat 
                   - Tes lama hijau tanpa berkasnya diubah: `cargo test -p core` tetap 70 tes (bila core disentuh untuk status timer, tes lama tetap hijau), `cargo test -p store` 33 + tes baru, `cargo test -p app` 13 + tes baru; jumlah akhir dicatat di REPORT.
                   - `cargo check --workspace`, `cargo test --workspace -j 1`, `cargo clippy --workspace --all-targets -j 1 -- -D warnings`, `cargo fmt --all -- --check` hijau; `DIAG-M3.2.md` ditulis fixer; `cargo run -p app` dijalankan bila mesin punya sesi desktop dan hasilnya dicatat apa adanya (bukan gerbang).
 
-Verifikasi      : `cargo test -p core`, `cargo test -p store`, `cargo test -p app`, `cargo check --workspace`, `cargo test --workspace -j 1` (`AGENTS.md` §5; `-j 1` karena Temuan OOM mesin ini). Tambahan wajib: `cargo clippy --workspace --all-targets -j 1 -- -D warnings`, `cargo fmt --all -- --check`, `cargo tree -p app -e normal --depth 1` (tempel di REPORT; harus tetap lima baris), `cargo tree -p app | rg -i "tauri|wry|webview2|ehttp|reqwest"` = 0, `rg "fn update\(" crates/app/src` = 0, `rg "rusqlite" crates/app` = 0, `rg "UPDATE event|DELETE FROM event" crates -g "*/src/**"` = 0, `git diff --stat -- crates/store/src/schema.rs` kosong, daftar ikon baru vs isi `assets/icons/solar/`, dan hitungan baris `event` sebelum/sesudah satu aksi.
+Verifikasi      : `cargo test -p core`, `cargo test -p store`, `cargo test -p app`, `cargo check --workspace`, `cargo test --workspace -j 1` (`AGENTS.md` §5; `-j 1` karena Temuan OOM mesin ini). Tambahan wajib: `cargo clippy --workspace --all-targets -j 1 -- -D warnings`, `cargo fmt --all -- --check`, `cargo tree -p app -e normal --depth 1` (tempel di REPORT; harus tetap lima dependensi langsung, yaitu enam baris keluaran termasuk baris root `app`), `cargo tree -p app | rg -i "tauri|wry|webview2|ehttp|reqwest"` = 0, `rg "fn update\(" crates/app/src` = 0, `rg "rusqlite" crates/app` = 0, `rg "UPDATE event|DELETE FROM event" crates -g "*/src/**"` = 0, `git diff --stat -- crates/store/src/schema.rs` kosong, daftar ikon baru vs isi `assets/icons/solar/`, dan hitungan baris `event` sebelum/sesudah satu aksi.
 
 ASUMSI          : - A-ONE-EVENT: satu klik = satu `Action` = satu `event`; tidak ada undo massal, dan undo berulang hanya membatalkan satu aksi per klik.
                   - A-UNDO-RUNNING: undo saat timer berjalan ditolak core (`TimerRunning`); pengguna menjeda dulu. App tidak menjeda otomatis dan tidak mengubah aturan core.
@@ -53,3 +53,65 @@ ASUMSI          : - A-ONE-EVENT: satu klik = satu `Action` = satu `event`; tidak
                   - A-NO-DEP: hanya widget egui 0.38.1 yang sudah ada; tanpa crate baru.
 
 Boleh diputuskan agent: nama modul/berkas baru (mis. `actions.rs`, `form.rs`), bentuk antrean `Action`, tata letak kontrol kartu dan layar Jadwal (tab/panel/dialog dalam satu jendela), label tombol Indonesia, ikon Solar konkret yang diambil lewat MCP, tanda tangan `Store::update_template` (dan apakah tambah-template + materialisasi Hari ini dibuat atomik di store), cara menentukan timer berjalan (A-TIMER-VISIBLE), bentuk tes dan fixture. Soal: dependensi baru; perubahan skema/migrasi; jalur `UPDATE`/`DELETE` pada `event`; kolom agregat; mengubah rumus S/E(t)/M/Grade atau aturan aksi/undo (mengekspos `timer_running` atau menambah medan `Card` bukan perubahan rumus); menyentuh berkas terlindungi (`AGENTS*.md`, `ROADMAP.md`, `GLOSSARY.md`, `docs/adr/**`, `Blueprint…`, `docs/ICONS.md`, `THIRD-PARTY-NOTICES.md`); menambah/menghapus bagian `docs/PROGRESS.md`; CSV import UI; undo massal; menambah medan yang mengubah arti `Snapshot` (mis. momentum kemarin) -> berhenti dan tanya.
+
+## Revisi REWORK (siklus 21 -> 22)
+
+Sebab: `REVIEW-M3.2.md` verdict REWORK. Gerbang fungsional hijau (135 tes, check/clippy/fmt exit 0), tetapi tiga bukti kriteria "Selesai bila" kurang dan satu aturan R8 dilanggar diam-diam. Sisa pekerjaan tetap di M3.2; R1-R11 di atas berlaku penuh; `PLAN-M3.3.md` belum ditulis dan tidak dikerjakan sekarang.
+
+R-1. Bukti "`Start` saat timer jalan -> 0 baris baru".
+- Berkas: `crates/app/tests/actions.rs` (tes `one_click_is_one_event_undo_restores_the_numbers_and_the_timer_keeps_counting`, fase 1).
+- Sekarang `before_undo` diambil setelah klik `Start` kedua (`:206-209`), jadi 0-baris tidak dibuktikan. Ambil jumlah baris `event` sebelum klik `Start` kedua, lalu bandingkan sesudahnya (dan pakai angka itu untuk pemeriksaan `Undo` saat timer jalan yang sudah ada). Jangan mengubah fase 2 atau tes lama.
+- Lulus bila: tes gagal bila `Start` saat timer jalan menulis satu baris (uji dengan mengembalikan perilaku lama sementara bila perlu), hijau sesudahnya.
+
+R-2. `kind = Check` tidak boleh mengubah `template.target` diam-diam (R8).
+- Berkas: `crates/app/src/form.rs` (+ tes baru/`crates/app/tests/form.rs`, `crates/app/tests/actions.rs` bila jalur `logic` diuji).
+- `crates/core/src/import.rs:280-291` adalah acuan: `target` kosong = 0, `target` terisi dibaca sebagai angka (batas `>= 1` hanya untuk Jumlah/Durasi). Form sekarang memaksa 0 (`form.rs:129-131`) dan menyembunyikan kolomnya (`:276-280`), jadi edit template Cek dengan `target` non-nol menulis 0 tanpa pesan kepada pengguna.
+- Perbaiki dengan cara yang sejalur impor, mis. baca medan `target` untuk semua jenis (kosong = 0) dan gambar baris Target untuk semua jenis dengan hint "kosong untuk Cek" — bentuk tata letak boleh diputuskan agen; yang wajib: nilai yang tidak disentuh pengguna tidak berubah dan yang tersimpan tetap terlihat atau tetap utuh. `crates/core` tidak boleh disentuh untuk ini (impor tetap acuan, bukan diubah).
+- Lulus bila: tes membuktikan template Cek dengan `target = 3` yang diedit (judul saja) tetap `target = 3` setelah simpan, dan form Cek yang mengisi target "3" menyimpan 3 (atau mekanisme lain yang menghasilkan hal sama, disebut di REPORT). Tidak boleh ada galat baru pada jalur sah.
+
+R-3. Bukti "input tidak sah -> tidak menulis apa pun" untuk semua kelas yang dinamai kriteria.
+- Berkas: `crates/app/tests/actions.rs` (fase 2, sesudah kasus judul kosong).
+- Tambah satu putaran per kelas: `weight` = "0", `target` = "0" pada Jumlah, `days` = "funday". Untuk tiap kelas: `begin_new_task`, isi medan sah lainnya, `request_save`, `eframe::App::logic`, lalu tegaskan `form.error` terisi (pesan Indonesia) dan jumlah `template` tidak bertambah (mis. `app.templates().len()` atau `Store::templates()`), tanpa mengubah berkas tes lama.
+- Lulus bila: tiga kelas gagal-menulis itu terbukti nol tulisan di jalur `logic`, bukan hanya di `form::validate`.
+
+R-4. Akurasi laporan.
+- Berkas: `docs/planner/REPORT-M3.2.md`, `docs/PROGRESS.md`.
+- Betulkan klaim "`PLAN-M3.3.md` ... sudah menunggu" (berkas itu belum ada; planner menulisnya setelah PASS) dan hitungan `cargo tree -p app -e normal --depth 1` (keluaran enam baris: root + lima dependensi langsung). Tulis bagian "Revisi REWORK" di REPORT berisi apa yang berubah dan hasil perintah apa adanya.
+- Tambah Temuan di `docs/PROGRESS.md` untuk: `cargo run -p app` tidak dijalankan padahal `docs/PROGRESS.md:81,158` menunjukkan sesi desktop ada (bukan gerbang), dan (bila belum tercatat) tegangan istilah UI "task" untuk template yang kini bertambah empat string (Celah 26/31).
+- Lulus bila: tidak ada klaim REPORT yang bisa dibuktikan salah dengan `rg`/perintah yang sama.
+
+Batas revisi: hanya `crates/app/**`, `docs/planner/REPORT-M3.2.md`, `docs/PROGRESS.md`, `docs/planner/STATE.md`; tanpa dependensi baru; tanpa perubahan skema; `crates/core`/`crates/store` tidak disentuh kecuali R-2 menuntut pembacaan API yang sudah ada (tidak menulis); tes lama tidak diubah; semua perintah `Verifikasi` di atas wajib hijau sebelum fixer menyerahkan ke planner.
+
+## Revisi REWORK (siklus 23)
+
+Sebab: `REVIEW-M3.2.md` verdict REWORK siklus 23. R-1, R-2, R-3 lulus dan seluruh kriteria kode lulus; gerbang hijau 136 tes. Satu butir R-4 belum tuntas: klaim hitungan `cargo tree` yang sama masih salah di `docs/PROGRESS.md:91`. Tidak ada kode yang perlu diubah.
+
+R-5. Catatan sesi `docs/PROGRESS.md` masih memuat klaim `cargo tree` yang sudah dibuktikan salah.
+- Berkas: `docs/PROGRESS.md` (baris 91, butir catatan sesi M3.2 pertama).
+- `docs/PROGRESS.md:91` menulis "`cargo tree -p app -e normal --depth 1` tetap lima baris", sedangkan keluaran nyata ENAM baris (root `app` + lima dependensi langsung) dan baris 92 (catatan revisi) sudah menulis "enam baris". R-4 menyebut `docs/PROGRESS.md` sebagai berkas sasaran dan meminta klaim itu dibetulkan; koreksinya baru masuk ke `REPORT-M3.2.md:33-34,76`, belum ke PROGRESS.
+- Perbaiki dengan menyunting frasa itu menjadi "enam baris (root + lima dependensi langsung)" atau "lima dependensi langsung". Jangan mengubah angka lain di baris itu (135 tes, app 27 adalah angka giliran eksekusi pertama dan konsisten dengan `REPORT-M3.2.md` bagian pertama).
+- Lulus bila: `rg -n "lima baris" docs/PROGRESS.md` = 0, dan `rg -n "cargo tree -p app -e normal --depth 1" docs/PROGRESS.md docs/planner/REPORT-M3.2.md` hanya memuat pernyataan yang cocok dengan keluaran perintah (enam baris / lima dependensi langsung).
+- `docs/PROGRESS.md` boleh ditulis executor; berkas lain tidak perlu disentuh untuk R-5.
+
+Batas revisi R-5: hanya `docs/PROGRESS.md` (dan `docs/planner/REPORT-M3.2.md` bila ingin mencatat butir ini di bagian "Revisi REWORK"); tanpa perubahan kode; semua perintah `Verifikasi` di atas wajib hijau sebelum fixer menyerahkan ke planner.
+
+## Revisi REWORK (siklus 23, tambahan dari review sumbu Spec)
+
+Sebab tambahan: dua defek fungsional yang belum tertangkap review sebelumnya, keduanya di `crates/app` dan keduanya bisa ditutup di bagian yang sama. R-5, R-6, dan R-7 mandiri; kerjakan ketiganya.
+
+R-6. `kind = Check` masih membuang `target` non-numerik diam-diam; aturan impor tidak dipakai (R8).
+- Berkas: `crates/app/src/form.rs` (`validate`), `crates/app/tests/form.rs` (tes buatan M3.2, bukan tes lama), `REPORT-M3.2.md`.
+- `form.rs:142-147` memakai `Err(_) if form.kind == TaskKind::Check => 0`, sedangkan impor menolak target non-numerik untuk SEMUA jenis (`crates/core/src/import.rs:280-291,338-341`). Akibatnya pengguna yang salah ketik ("3x", angka meluap) mendapat `target = 0` tersimpan tanpa pesan — kelas "nilai berubah diam-diam" yang justru dihapus R-2.
+- Alasan di `REPORT-M3.2.md:66` bahwa ini demi "tes lama yang tidak boleh diubah" tidak sah: `crates/app/tests/form.rs` adalah berkas baru M3.2 (untracked, belum pernah PASS), bukan tes lama M1-M3.1. Aturan "tes lama tidak diubah" tidak melindunginya.
+- Perbaikan: buang cabang khusus itu. `target` kosong = 0 untuk Cek (tetap, sesuai impor dan sesuai `PLAN:26`), non-numerik = galat `\`target\` bukan angka: \`{text}\`` untuk semua jenis. Sesuaikan `a_check_task_needs_no_target` (`tests/form.rs:52-64`) supaya membuktikan "Cek tanpa target" dengan kotak KOSONG (bukan dengan teks sampah), dan tambah satu kasus teks sampah -> galat.
+- Lulus bila: `form::validate` menolak `target = "3x"` untuk Cek dengan pesan Indonesia; `target` kosong pada Cek tetap 0; template Cek `target = 3` yang diedit judulnya tetap 3 (bukti R-2 tidak boleh hilang); `cargo test -p app -j 1` hijau; REPORT mencatat perubahan tes beserta alasannya.
+
+R-7. Pesan penolakan kotak angka tidak pernah tampil di jendela (R3/R9, pengalaman "satu klik, satu jawaban").
+- Berkas: `crates/app/src/app.rs`, `crates/app/tests/actions.rs` (bukti), `REPORT-M3.2.md`.
+- `refresh` mengosongkan `self.notice` di awal setiap pass (`app.rs:210`), sedangkan `Intent::Message` baru dihasilkan di akhir `draw` (`app.rs:373-378`). eframe memanggil `App::logic` sebelum `App::ui` pada frame yang sama, dan `draw` membaca `notice` di awal pass gambar. Jadi pesan dari `controls::add_amount_action` ("isi angka dulu", "jumlah bukan angka", "jumlah harus minimal 1") tidak pernah tergambar: ia diset sesudah penggambaran dan dihapus sebelum penggambaran berikutnya. Jalur penolakan core (`record_action`) tidak terkena karena pesannya diset di dalam `logic`, sebelum `ui`.
+- Perbaikan (bentuk diputuskan agen): buat pesan yang lahir saat menggambar bertahan sampai ia benar-benar tergambar satu kali. Contoh: jangan kosongkan `notice` di awal `refresh`; kosongkan setelah `draw` selesai menggambarnya, atau simpan `notice` bersama penanda "belum tergambar". Jangan mengubah perilaku penolakan `Action` yang sudah benar.
+- Lulus bila: ada tes tanpa jendela yang membuktikan pesan yang lahir di jalur gambar (a) masih ada sesudah `logic` berikutnya dan (b) tergambar pada `ui` berikutnya, lalu hilang sesudahnya; `cargo test -p app -j 1` hijau; `Temuan` M3.2 yang berbunyi "`notice` hanya bertahan sampai repaint berikutnya" diperbarui bila perilakunya berubah (sebutkan berapa lama pesan kini terlihat).
+
+Catatan penafsiran (planner, bukan tugas): A-EDIT-FUTURE di atas lebih ketat daripada `Blueprint…:121` ("Edit template tidak mengubah riwayat"). Kode saat ini, setelah setiap simpan form, memanggil `load_day` yang mematerialisasi Hari ini dengan `INSERT OR IGNORE`; jadi menyunting `days` sebuah template sampai mencakup Hari ini MENAMBAH kartu Hari ini (tidak mengubah atau menghapus baris lama). Acuan yang dipakai tetap `Blueprint…:121` + R8 ("materialisasi Hari ini sekali supaya kartunya muncul"), dan A-EDIT-FUTURE dibaca sebagai "baris `task_harian`/`event` yang sudah tercatat tidak diubah". Perilaku ini dicatat sebagai Celah 38 di `REVIEW-M3.2.md`; tidak perlu diubah di R-5..R-7.
+
+Batas revisi siklus 23 (gabungan): hanya `crates/app/**`, `docs/PROGRESS.md`, `docs/planner/REPORT-M3.2.md`, `docs/planner/STATE.md`; tanpa dependensi baru; tanpa perubahan skema; `crates/core`/`crates/store` tidak disentuh; tes lama M1-M3.1 tidak diubah (berkas tes buatan M3.2 boleh disesuaikan hanya pada kasus yang disebut R-6); semua perintah `Verifikasi` wajib hijau sebelum fixer menyerahkan ke planner.
