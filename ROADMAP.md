@@ -45,7 +45,7 @@ Sumber kebenaran keputusan lintas tahap. Perubahan butuh izin pemilik. Keputusan
 | Topik | Keputusan | Alasan | Tanggal |
 |---|---|---|---|
 | Hari dimulai | `day_start_hour` bawaan 04:00; batas hari bukan tengah malam | mengikuti jam tidur pengguna; semua hitungan "hari ini" memakai batas ini | 2026-12-28 |
-| Impor CSV | Menerima pemisah `,` dan `;` serta membuang BOM UTF-8; baris salah ditolak dengan nomor baris | Excel regional Indonesia menyimpan CSV dengan `;` dan BOM | 2026-12-28 |
+| Impor CSV | Pemisah kolom hanya `,`; `;` hanya pemisah di dalam satu nilai (mis. `days` = `mon;thu`); BOM UTF-8 dibuang; baris salah ditolak dengan nomor baris | Excel regional Indonesia menyimpan CSV dengan `;`, jadi berkas berpemisah `;` harus disimpan ulang sebagai koma; daftar `days` di Blueprint memakai `;` | 2026-12-28 |
 | Momentum | `M = αS + (1−α)M` kemarin; α = 0,1 / 0,2 / 0,3 / 0,4, bawaan 0,2; hari tanpa task tidak mengubah M | menggantikan penalti idle 2–15 poin per jam yang menghabiskan nilai 100 (ADR-0004) | 2026-12-28 |
 | ID | `TaskId` dan `EventId` memakai UUIDv7 kanonik, dibuat lokal tanpa koordinasi | rencana multi-device + cloud: ID harus unik saat data digabung (ADR-0005) | 2026-12-28 |
 | Sumber data | Tabel `event` append-only; skor dihitung ulang dari event, tidak disimpan | undo dan hitung ulang berlaku surut (ADR-0001) | 2026-12-28 |
@@ -94,10 +94,9 @@ Dimensi yang diperiksa: fungsional · keandalan · keamanan · performa · kompa
 
 ## 9. Terbuka
 
-Catatan keputusan 2026-12-28: paket `crates/core` tetap bernama `core`, dan dependensi `uuid` (fitur `v7`, `std`) + `chrono` (tanpa fitur `clock`) disetujui untuk M1.1. Rincian dan buktinya di `docs/planner/PAUSE-M1.1.md` bagian KEPUTUSAN. Daftar di bawah hanya berisi yang masih terbuka.
+Catatan keputusan 2026-12-28: paket `crates/core` tetap bernama `core`, dan dependensi `uuid` (fitur `v7`, `std`) + `chrono` (tanpa fitur `clock`) disetujui untuk M1.1. Rincian dan buktinya di `docs/planner/PAUSE-M1.1.md` bagian KEPUTUSAN. Catatan keputusan 2026-12-29: penyimpanan `crates/store` memakai `rusqlite` fitur `bundled`, dan zona waktu `event` disimpan sebagai waktu lokal tanpa zona (`YYYY-MM-DD HH:MM:SS`); rincian di `docs/planner/PAUSE-M2.1.md` bagian KEPUTUSAN. Daftar di bawah hanya berisi yang masih terbuka.
 
 - Desain sinkronisasi cloud (konflik `event`, auth, enkripsi, identitas perangkat) — butuh ADR baru sebelum tahap cloud dimulai.
-- Zona waktu penyimpanan `event`: simpan UTC lalu konversi memakai zona perangkat, atau simpan waktu lokal — perlu sebelum M2.
 - Pemuatan ikon: `egui_extras` fitur `svg` sebagai dependensi baru, atau rasterisasi SVG saat build — perlu konfirmasi sebelum M3.1.
 - Versi minimum Windows yang didukung dan mesin uji — perlu sebelum M5.
 - Nama produk/repo final (sekarang "Target Harian"; folder kerja `Project_LazyNot`).

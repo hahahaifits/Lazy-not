@@ -1,15 +1,14 @@
 # STATE
 
 actor: planner
-phase: plan
-section: M2.1
-cycle: 9
-max_cycles: 12
-plan: docs/planner/PLAN-M2.1.md
-diag: -
-report: -
-review: -
-verdict: -
+phase: review
+section: M2.2
+cycle: 13
+max_cycles: 24
+plan: docs/planner/PLAN-M2.2.md
+diag: docs/planner/DIAG-M2.2.md
+report: docs/planner/REPORT-M2.2.md
+review: docs/planner/REVIEW-M2.1.md
+verdict: PASS
 updated: 2026-12-29
-pause: docs/planner/PAUSE-M2.1.md
-note: P-SQL-A (rusqlite bundled, teruji 0.37.0) + P-TZ-A (waktu lokal tanpa zona) disetujui pemilik 2026-12-29; fakta uji ada di PAUSE-M2.1 KEPUTUSAN. Planner menulis PLAN-M2.1 lalu serahkan ke executor; executor menutup M1.3 dan membuka M2.1 di PROGRESS.md lebih dulu.
+note: Fixer: DIAG-M2.2.md hijau — check/test/clippy/fmt exit 0; 88 tes lulus, 0 gagal, 0 ignored (REPORT menulis 87, selisih satu). Pemilik 2026-12-29: max_cycles 12 -> 24; 38 berkas %TEMP%\target-harian-store-*.sqlite diizinkan dihapus (sudah, 0 tersisa); aturan pemisah CSV DIPASTIKAN tetap seperti KEPUTUSAN P-CSV-A — pemisah kolom hanya `,`, `;` hanya di dalam satu nilai — dan `ROADMAP.md` baris 48 serta catatan zona waktu di bagian 9 sudah diselaraskan oleh pemilik. Planner: tulis REVIEW-M2.2.md; tidak ada perubahan aturan impor, jadi kode M1.2/M2.2 tidak perlu dirework karena pemisah.
