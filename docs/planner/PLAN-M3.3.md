@@ -42,3 +42,35 @@ ASUMSI          : - A-DROP: berkas masuk lewat jatuh-tempel di jendela (API egui
                   - A-PREVIEW-CACHE: pratinjau adalah state app, digambar dari cache, tidak dihitung per frame.
                   - A-NO-FILE-EDIT: aplikasi tidak menyunting atau mengekspor berkas CSV.
 Boleh diputuskan agent: nama modul/berkas baru (mis. `import_screen.rs`), nama tipe/state pratinjau, tata letak panel Jadwal (di dalam panel yang ada atau sub-panel), label tombol Indonesia, ikon Solar konkret yang diambil lewat MCP, bentuk fungsi seam untuk tes, cara menampilkan baris (tabel/grid/daftar), dan apakah kotak teks jalur berkas ditambahkan. Soal: dependensi baru (termasuk `rfd`); perubahan skema/migrasi; menambah API `crates/store`/`crates/core`; jalur `UPDATE`/`DELETE` pada `event`; mengubah aturan impor/duplikat/teks galat core; menyentuh berkas terlindungi (`AGENTS*.md`, `ROADMAP.md`, `GLOSSARY.md`, `docs/adr/**`, `Blueprint…`, `docs/ICONS.md`, `THIRD-PARTY-NOTICES.md`); menambah/menghapus bagian `docs/PROGRESS.md`; nonaktifkan task; undo massal; backfill Hari terlewat; mengubah cara memilih berkas menjadi dialog sistem -> berhenti dan tanya.
+
+## Revisi REWORK (siklus 27)
+
+Sebab: `REVIEW-M3.3.md` verdict REWORK. Gerbang hijau (139 tes; check/clippy/fmt exit 0) dan kriteria fungsional lulus, tetapi R5 dan R10 belum tuntas dan satu keadaan bisa menampilkan dua kebenaran. R1-R11 di atas berlaku penuh; R-1..R-4 di bawah wajib dikerjakan seluruhnya, bukan pilihan.
+
+R-1. Satu keadaan, satu kebenaran: `error` dan `result` tidak pernah tampil bersama.
+- Berkas: `crates/app/src/app.rs` (`apply_import`, `show_preview`), `crates/app/tests/import.rs`.
+- Sekarang: cabang `Ok` menyetel `result` + mengosongkan `error` (`app.rs:562-566`), tetapi cabang `Err` menyetel `error` dan MENINGGALKAN `result` lama (`:572-575`); panel menggambar keduanya (`import_screen.rs:228-233`), jadi kegagalan tulis bisa tampil bersama kalimat sukses basi ("2 task tersimpan, 0 sudah ada").
+- Perbaikan: setiap cabang yang menyetel `error` mengosongkan `result`, dan sebaliknya; `show_preview` yang gagal sudah mengosongkan keduanya lewat `clear_preview`.
+- Lulus bila: tidak ada cabang di `apply_import`/`show_preview` yang menyetel satu medan tanpa mengosongkan yang lain; tes membuktikan `result == None` ketika `error` terisi untuk dua cabang yang bisa dicapai (berkas ditolak; simpan ditolak). Cabang galat `import_templates` yang tidak dapat dipicu tes tanpa merusak berkas cukup disebutkan barisnya di REPORT.
+
+R-2. Berkas header salah: satu fakta, satu baris (R5).
+- Berkas: `crates/app/src/import_screen.rs` (panel; `no_rows_sentence` bila perlu), `crates/app/src/app.rs` bila state berubah, `crates/app/tests/import.rs`.
+- Sekarang satu berkas header salah menghasilkan tiga baris untuk satu fakta: `state.error` "tidak ada baris sah di berkas: baris 1: …" (`app.rs:585`, digambar `import_screen.rs:228-230`), lalu "0 baris sah, 1 baris ditolak" (`:237`), lalu "baris 1: …" dari `preview.errors` (`:244-246`).
+- Perbaikan (bentuk diputuskan agen): daftar `preview.errors` TETAP menggambar semua baris ditolak (kriteria 1 dan 3 bergantung pada itu); yang dihapus hanya pengulangan galat berkas yang sama. Dua bentuk sah sebagai contoh: (a) pratinjau yang berhasil dibaca tidak memakai `state.error` sama sekali, sehingga daftar menjadi satu-satunya tempat; (b) panel melewati daftar hanya bila `rows` kosong dan `state.error` sudah memuat galat pertamanya. Ringkasan jumlah baris boleh tetap.
+- Lulus bila: berkas header salah menampilkan TEPAT satu baris teks yang memuat "baris 1"; berkas campuran tetap menampilkan satu baris per baris ditolak (tidak ada galat yang hilang). Tes menegaskan keadaan state, dan bila bentuk memungkinkan teks yang digambar melalui helper baris murni tanpa jendela. Tes lama tidak diubah.
+
+R-3. Simpan yang menolak tidak boleh menghapus alasan spesifik (R5).
+- Berkas: `crates/app/src/app.rs` (cabang simpan `apply_import`), `crates/app/tests/import.rs`.
+- Sekarang: `app.rs:543-552` memakai `NO_VALID_ROW` generik sehingga alasan "baris 1: …" yang baru dihitung `no_rows_sentence` hilang pada tekan Simpan; pengguna tidak lagi tahu baris mana yang salah.
+- Perbaikan: bila pratinjau ada dan `rows` kosong, pesan simpan memakai galat pertama pratinjau apa adanya (nomor baris fisik, tanpa penomoran ulang). `NO_VALID_ROW` hanya untuk berkas tanpa galat (mis. hanya baris header).
+- Lulus bila: tes membuktikan berkas header salah -> Simpan -> `error` memuat "baris 1" dan jumlah `template`/`task_harian`/`event` tidak berubah; berkas yang hanya berisi header (nol baris sah, nol galat) -> satu kalimat Indonesia dan nol tulisan.
+
+R-4. Dua cabang validasi state yang dituntut R10 belum diuji.
+- Berkas: `crates/app/src/{app,import_screen}.rs` (seam tes setara `request_import_save`, mis. `request_import_preview`), `crates/app/tests/import.rs`.
+- Sekarang: `EMPTY_PATH` (`app.rs:525-527`) dan `NO_PREVIEW` (`app.rs:543-552`) tidak dapat dicapai dari tes karena hanya tombol "Simpan" punya seam, sedangkan "Pratinjau" tidak.
+- Perbaikan: tambah seam untuk tekan "Pratinjau" (bentuk nama diputuskan agen, pola sama dengan `request_import_save`), lalu tes tanpa jendela di `%TEMP%`: (a) Pratinjau dengan kotak jalur kosong -> satu kalimat "isi jalur berkas dulu", nol tulisan di ketiga tabel; (b) Simpan tanpa pratinjau pada state baru -> satu kalimat "pratinjau dulu sebelum menyimpan", nol tulisan.
+- Lulus bila: kedua tes hijau dan benar-benar menangkap penjagaan itu (buktikan dengan mencabut penjagaan sementara: exit 101; lalu kembalikan). Tes lama tidak diubah.
+
+Catatan penafsiran (planner, bukan tugas): (a) `row_text` yang menyembunyikan `target` untuk baris Cek DITERIMA sebagai konvensi papan M3.1 R-1; tidak perlu diubah (Celah 54). (b) Kalimat berkas tidak ada yang menyisipkan pesan OS `io::Error` TIDAK wajib diubah di revisi ini; dicatat sebagai Celah 49 dan diserahkan ke bagian yang menyentuh pesan galat. (c) Panggilan `store.preview_import` kedua sesudah simpan (untuk memindahkan penanda) sah: R4 hanya membatasi jumlah tulisan, bukan bacaan.
+
+Batas revisi: hanya `crates/app/**` (kode + tes; berkas tes lama M1-M3.2 tidak diubah), `docs/planner/REPORT-M3.3.md`, `docs/PROGRESS.md`, `docs/planner/STATE.md`; tanpa dependensi baru; tanpa perubahan skema (`SCHEMA_VERSION` tetap 1); `crates/core` dan `crates/store` tidak disentuh; semua perintah `Verifikasi` di atas wajib hijau (`cargo check`, `cargo test --workspace -j 1`, `clippy -D warnings`, `fmt --check`) sebelum fixer menyerahkan ke planner.
