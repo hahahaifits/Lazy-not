@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use chrono::{Local, NaiveDate, NaiveDateTime, Timelike};
 use core::{
-    day_of, parse_days_text, record_action, snapshot, Action, Event, EventId, Snapshot, TaskId,
+    day_of, parse_days_text, record_action, snapshot, Action, Event, EventId, ImportOutcome,
+    ImportRow, Snapshot, TaskId,
 };
 use eframe::egui;
 use store::{DayData, NewDayTask, Store, StoreError, TemplateRecord};
@@ -19,6 +20,7 @@ use store::{DayData, NewDayTask, Store, StoreError, TemplateRecord};
 use crate::board;
 use crate::form::{self, TaskForm};
 use crate::icons::Icon;
+use crate::import_screen::{self, ImportState};
 
 /// Environment variable that points the app at another database file.
 pub const DB_ENV: &str = "TARGET_HARIAN_DB";
@@ -61,6 +63,8 @@ pub struct TargetHarianApp {
     queue: Vec<Action>,
     /// The add/edit form while it is open.
     form: Option<TaskForm>,
+    /// The CSV import section: its cached preview and the presses waiting for `logic`.
+    import: ImportState,
     /// What the user typed into each amount box.
     amounts: board::Amounts,
     /// How many times one Hari was read from SQLite; the swap of the cached day and a write are
@@ -84,6 +88,7 @@ impl Default for TargetHarianApp {
             notice: None,
             queue: Vec::new(),
             form: None,
+            import: ImportState::default(),
             amounts: HashMap::new(),
             day_loads: 0,
             ids: IdMaker::new(0),
@@ -139,6 +144,26 @@ impl TargetHarianApp {
     /// The open form, for a headless test that fills it in.
     pub fn form_mut(&mut self) -> Option<&mut TaskForm> {
         self.form.as_mut()
+    }
+
+    /// The CSV import section's cached state.
+    pub fn import(&self) -> &ImportState {
+        &self.import
+    }
+
+    /// Records a dropped file, exactly as a drop on the window does while drawing.
+    pub fn queue_dropped_file(&mut self, path: PathBuf) {
+        self.import.dropped_file(path);
+    }
+
+    /// Presses "Simpan" in the import section, exactly as the button does.
+    pub fn request_import_save(&mut self) {
+        self.import.request_save();
+    }
+
+    /// Presses "Pratinjau" in the import section, exactly as the button does.
+    pub fn request_import_preview(&mut self) {
+        self.import.request_preview();
     }
 
     /// How many times one Hari was read from SQLite since the window opened.
@@ -257,7 +282,7 @@ impl TargetHarianApp {
 
         // A form save is the only write that is not an event. It runs before the day is read, so a
         // new task can show up in this same pass.
-        let mut reload = false;
+        let mut reload = apply_import(store, &mut self.import, &mut self.ids);
         let mut close_form = false;
         if let Some(active) = self.form.as_mut() {
             if active.save_requested {
@@ -364,6 +389,8 @@ impl TargetHarianApp {
                 }
             }
         }
+
+        import_screen::panel(ui, &mut self.import);
 
         if self.form.is_some() {
             let mut cancel = false;
@@ -483,6 +510,92 @@ fn save_form(store: &Store, ids: &mut IdMaker, form: &mut TaskForm) -> Result<()
         None => store.insert_template(&record).map_err(write_message)?,
     }
     Ok(())
+}
+
+/// One import step for this pass: preview the requested file, or save the cached preview.
+///
+/// Every file read and every `store` call on the import path lives here, never in `draw` (R2).
+/// Returns true when a `template` was written, so the caller reads the Hari again and a new card
+/// appears without reopening the window (R7).
+fn apply_import(store: &Store, state: &mut ImportState, ids: &mut IdMaker) -> bool {
+    if state.take_cancel_request() {
+        state.clear_preview();
+    }
+
+    // A dropped file is previewed at once; the optional path box asks for the same with a press.
+    if let Some(path) = state.take_dropped() {
+        show_preview(store, state, path);
+    } else if state.take_preview_request() {
+        let typed = state.typed_path();
+        if typed.is_empty() {
+            state.fail(import_screen::EMPTY_PATH);
+        } else {
+            show_preview(store, state, PathBuf::from(typed));
+        }
+    }
+
+    if !state.take_save_request() {
+        return false;
+    }
+    let Some(preview) = state.preview.as_ref() else {
+        state.fail(import_screen::NO_PREVIEW);
+        return false;
+    };
+    if preview.rows.is_empty() {
+        // The first rejection keeps its physical line instead of a generic sentence (R-3).
+        let message = match preview.errors.first() {
+            Some(error) => error.to_string(),
+            None => import_screen::NO_VALID_ROW.to_string(),
+        };
+        state.fail(message);
+        return false;
+    }
+    let rows: Vec<ImportRow> = preview
+        .rows
+        .iter()
+        .map(|stored| stored.row.clone())
+        .collect();
+    let errors = preview.errors.clone();
+    let outcome = ImportOutcome { rows, errors };
+    // One caller-made id per valid row, in file order; duplicates are decided by `store` (R4).
+    let new_ids: Vec<TaskId> = (0..outcome.rows.len()).map(|_| ids.next()).collect();
+    match store.import_templates(&outcome, &new_ids) {
+        Ok(report) => {
+            state.succeed(import_screen::save_sentence(&report));
+            // The markers follow the file: a second save of the same text finds every row stored.
+            if let Ok(preview) = store.preview_import(&outcome) {
+                state.preview = Some(preview);
+            }
+            report.written > 0
+        }
+        Err(error) => {
+            state.fail(write_message(error));
+            false
+        }
+    }
+}
+
+/// Reads one file and caches its preview; a file with no valid row keeps its reasons on screen.
+fn show_preview(store: &Store, state: &mut ImportState, path: PathBuf) {
+    let preview = import_screen::read_csv(&path)
+        .and_then(|outcome| store.preview_import(&outcome).map_err(read_message));
+    match preview {
+        Ok(preview) => {
+            match import_screen::no_rows_sentence(&preview) {
+                Some(sentence) => state.fail(sentence),
+                None => {
+                    state.error = None;
+                    state.result = None;
+                }
+            }
+            state.source = Some(path);
+            state.preview = Some(preview);
+        }
+        Err(message) => {
+            state.clear_preview();
+            state.fail(message);
+        }
+    }
 }
 
 fn read_message(error: StoreError) -> String {

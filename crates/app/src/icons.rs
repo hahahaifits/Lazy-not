@@ -38,11 +38,13 @@ pub enum Icon {
     Pause,
     /// A button that cancels the last action.
     Undo,
+    /// The CSV import section.
+    Import,
 }
 
 impl Icon {
     /// Every icon this crate embeds, in the order of `assets/icons/solar/`.
-    pub const ALL: [Icon; 11] = [
+    pub const ALL: [Icon; 12] = [
         Icon::Todo,
         Icon::Running,
         Icon::Done,
@@ -54,6 +56,7 @@ impl Icon {
         Icon::Add,
         Icon::Pause,
         Icon::Undo,
+        Icon::Import,
     ];
 
     /// The vendored file name, relative to `assets/icons/solar/`.
@@ -70,6 +73,7 @@ impl Icon {
             Icon::Add => "add-linear.svg",
             Icon::Pause => "pause-linear.svg",
             Icon::Undo => "undo-left-linear.svg",
+            Icon::Import => "import-linear.svg",
         }
     }
 
@@ -95,6 +99,7 @@ impl Icon {
             Icon::Add => egui::include_image!("../../../assets/icons/solar/add-linear.svg"),
             Icon::Pause => egui::include_image!("../../../assets/icons/solar/pause-linear.svg"),
             Icon::Undo => egui::include_image!("../../../assets/icons/solar/undo-left-linear.svg"),
+            Icon::Import => egui::include_image!("../../../assets/icons/solar/import-linear.svg"),
         }
     }
 
