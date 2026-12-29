@@ -1,13 +1,31 @@
-//! Binary entry point: it opens the window and nothing else.
+//! Binary entry point: it takes the single-instance lock, then opens the window.
 //!
-//! The SVG loaders are installed once here, before the first frame, so every icon in the binary can
-//! be decoded.
+//! The lock is taken before anything else, so a second launch prints one sentence and exits without
+//! a window, an icon, or a database read (PLAN M5.1 R6). The SVG loaders are installed once here,
+//! before the first frame, so every icon in the binary can be decoded.
 
 use eframe::egui::ViewportBuilder;
 
+use app::instance::{self, InstanceError};
 use app::TargetHarianApp;
 
 fn main() -> eframe::Result<()> {
+    let lock = instance::lock_path(&app::app::database_path());
+    match instance::acquire(&lock) {
+        Ok(held) => run(held),
+        Err(InstanceError::AlreadyRunning) => {
+            println!("Target Harian sudah berjalan.");
+            Ok(())
+        }
+        Err(error) => {
+            println!("Target Harian tidak dapat memulai: {error}");
+            Ok(())
+        }
+    }
+}
+
+/// Opens the window; `_held` keeps the lock alive for as long as the app runs.
+fn run(_held: instance::Instance) -> eframe::Result<()> {
     let options = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
             .with_inner_size([980.0, 720.0])
@@ -19,7 +37,9 @@ fn main() -> eframe::Result<()> {
         options,
         Box::new(|cc| {
             egui_extras::install_image_loaders(&cc.egui_ctx);
-            Ok(Box::new(TargetHarianApp::default()) as Box<dyn eframe::App>)
+            let mut app = TargetHarianApp::default();
+            app.start(&cc.egui_ctx);
+            Ok(Box::new(app) as Box<dyn eframe::App>)
         }),
     )
 }

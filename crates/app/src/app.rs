@@ -17,12 +17,14 @@ use core::{
 use eframe::egui;
 use store::{DayData, NewDayTask, Store, StoreError, TemplateRecord};
 
+use crate::autostart;
 use crate::board;
 use crate::form::{self, TaskForm};
 use crate::hud;
 use crate::icons::Icon;
 use crate::import_screen::{self, ImportState};
 use crate::stats;
+use crate::tray;
 
 /// Environment variable that points the app at another database file.
 pub const DB_ENV: &str = "TARGET_HARIAN_DB";
@@ -88,6 +90,30 @@ pub struct TargetHarianApp {
     history_loads: u32,
     /// Id source for the tasks of a newly materialised day and for new events.
     ids: IdMaker,
+    /// The notification-area icon; `None` when it could not be installed (R2c).
+    tray: Option<tray::Tray>,
+    /// True while an icon is installed: a close only hides when there is a way back (R2c, R3).
+    tray_ready: bool,
+    /// True while the window is hidden in the notification area (R3).
+    hidden: bool,
+    /// True once the user asked to quit: from then on a close request is not cancelled (R5).
+    quitting: bool,
+    /// True while the current close request has already been handled, so a stale one cannot hide
+    /// the window a second time (R4b, A-CLOSE-STALE).
+    close_handled: bool,
+    /// A press on "Keluar", waiting for the next `logic` pass: no window command leaves `ui` (R-6).
+    quit_requested: bool,
+    /// Whether "run at Windows sign-in" is on, read once from the registry (R7).
+    autostart: bool,
+    /// The registry value the startup read and the click write share; a test points both at its own
+    /// name, so the production value is never touched (R-3).
+    autostart_value: String,
+    /// A click on the checkbox, waiting for the next `logic` pass: the registry is never written
+    /// while drawing (R-3).
+    autostart_request: Option<bool>,
+    /// How many recorded clicks were applied; a click that never reached `logic` is not counted
+    /// (R-3).
+    autostart_writes: u32,
 }
 
 impl Default for TargetHarianApp {
@@ -113,6 +139,16 @@ impl Default for TargetHarianApp {
             day_loads: 0,
             history_loads: 0,
             ids: IdMaker::new(0),
+            tray: None,
+            tray_ready: false,
+            hidden: false,
+            quitting: false,
+            close_handled: false,
+            quit_requested: false,
+            autostart: false,
+            autostart_value: autostart::VALUE_NAME.to_string(),
+            autostart_request: None,
+            autostart_writes: 0,
         }
     }
 }
@@ -123,6 +159,8 @@ impl eframe::App for TargetHarianApp {
         // milliseconds stamps the ids (PLAN R-3).
         let now = Local::now();
         self.refresh(now.naive_local(), unix_millis(now));
+        // The window's own lifecycle is decided here, never in the message handler (R2a, R3, R4).
+        self.handle_window(ctx);
         ctx.request_repaint_after(self.repaint_after());
     }
 
@@ -200,6 +238,153 @@ impl TargetHarianApp {
     /// How many times the past Haris were scored for yesterday's momentum.
     pub fn history_loads(&self) -> u32 {
         self.history_loads
+    }
+
+    /// One-time startup: install the notification-area icon and read the autostart state.
+    ///
+    /// The registry is read once here, never per frame, and a failure is one Indonesian sentence
+    /// instead of a stopped app (R2c, R7).
+    pub fn start(&mut self, ctx: &egui::Context) {
+        match tray::install(ctx) {
+            Ok(tray) => {
+                self.tray = Some(tray);
+                self.tray_ready = true;
+            }
+            Err(message) => self.notice = Some(message),
+        }
+        self.read_autostart();
+    }
+
+    /// Reads "run at Windows sign-in" from the registry, for `start` and for the headless test.
+    ///
+    /// It is one read per startup, at `autostart_value`, and a failure stays one Indonesian sentence
+    /// instead of a stopped app (R7, R-3).
+    pub fn read_autostart(&mut self) {
+        match autostart::is_enabled(&self.autostart_value) {
+            Ok(enabled) => self.autostart = enabled,
+            Err(message) => {
+                if self.notice.is_none() {
+                    self.notice = Some(message);
+                }
+            }
+        }
+    }
+
+    /// Points the startup read and the click write at `name`; a test uses its own value (R-3).
+    pub fn set_autostart_value(&mut self, name: &str) {
+        self.autostart_value = name.to_string();
+    }
+
+    /// Records the checkbox's intent; the next `logic` pass writes it (R-3).
+    pub fn request_autostart(&mut self, enabled: bool) {
+        self.autostart_request = Some(enabled);
+    }
+
+    /// Whether the checkbox shows "run at Windows sign-in" (R7).
+    pub fn is_autostart(&self) -> bool {
+        self.autostart
+    }
+
+    /// How many recorded clicks were applied; only one that reached `logic` counts (R-3).
+    pub fn autostart_writes(&self) -> u32 {
+        self.autostart_writes
+    }
+
+    /// Marks the icon as installed for the headless test, which has no shell to install one in.
+    pub fn set_tray_ready(&mut self, ready: bool) {
+        self.tray_ready = ready;
+    }
+
+    /// True once the user asked to quit; the headless test reads it after a close pass.
+    pub fn is_quitting(&self) -> bool {
+        self.quitting
+    }
+
+    /// True while the window is hidden in the notification area.
+    pub fn is_hidden(&self) -> bool {
+        self.hidden
+    }
+
+    /// Records a press on "Keluar"; the next `logic` pass marks the app as leaving (R-6).
+    ///
+    /// It only stores the intent, so a frame never sends a window command (R5, R-6).
+    pub fn request_quit(&mut self) {
+        self.quit_requested = true;
+    }
+
+    /// Applies a recorded press on "Keluar": from here on a close request is not cancelled (R5).
+    ///
+    /// Only `logic` reaches here, and only after the press, so `Close` is never sent while drawing
+    /// (R6) and the `quitting` guard covers the same pass as the press (R-6c).
+    fn apply_quit_request(&mut self, ctx: &egui::Context) {
+        if !self.quit_requested {
+            return;
+        }
+        self.quit_requested = false;
+        self.quitting = true;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+    }
+
+    /// Applies a recorded click: turns the registry value on or off once (R7, R-3).
+    ///
+    /// Only this method writes the registry, and only `logic` calls it, so no frame ever waits for
+    /// one registry call and the checkbox keeps what the registry holds. A failed write leaves one
+    /// Indonesian sentence and puts the checkbox back on the registry's real content.
+    fn apply_autostart_request(&mut self) {
+        let Some(enabled) = self.autostart_request.take() else {
+            return;
+        };
+        let result = if enabled {
+            match std::env::current_exe() {
+                Ok(exe) => autostart::set_enabled(&self.autostart_value, &exe),
+                Err(error) => Err(format!("lokasi aplikasi tidak diketahui: {error}")),
+            }
+        } else {
+            autostart::disable(&self.autostart_value)
+        };
+        self.autostart_writes += 1;
+        match result {
+            Ok(()) => self.autostart = enabled,
+            Err(message) => {
+                self.notice = Some(message);
+                // The checkbox goes back to what the registry actually holds, not to the click.
+                self.autostart = autostart::is_enabled(&self.autostart_value).unwrap_or(false);
+            }
+        }
+    }
+
+    /// The window's own lifecycle: a tray click brings it back, a close hides it, a quit ends it.
+    ///
+    /// The wake flag is cleared here and nowhere else, so one click is one bring-back (R4). A close
+    /// request is answered once: a stale request that survives into the next pass cannot hide the
+    /// window that was just shown (R4b, A-CLOSE-STALE).
+    fn handle_window(&mut self, ctx: &egui::Context) {
+        // A pressed "Keluar" is applied first, so the same pass already sees `quitting` set and
+        // never cancels the close it just asked for (R-6c).
+        self.apply_quit_request(ctx);
+
+        if tray::take_wake() {
+            ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
+            ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
+            self.hidden = false;
+        }
+
+        let close_requested = ctx.input(|input| input.viewport().close_requested());
+        if !close_requested {
+            self.close_handled = false;
+            return;
+        }
+        if self.quitting || self.close_handled {
+            return;
+        }
+        self.close_handled = true;
+        // Without an icon there is no way back to a hidden window, so the close stands (R2c).
+        if !self.tray_ready {
+            return;
+        }
+        ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        self.hidden = true;
     }
 
     /// The gap to the next repaint: one second while a duration timer runs.
@@ -281,6 +466,9 @@ impl TargetHarianApp {
         // after midnight carries the time it was written, not the time the window opened (R-4).
         // `notice` is deliberately left alone here: `draw` takes it after showing it once (R-7).
         self.ids.advance_to(now_millis);
+        // A clicked checkbox is written here and nowhere else, before any store call, so the write
+        // happens even while the database cannot be opened (R-3).
+        self.apply_autostart_request();
 
         if self.store.is_none() {
             if self.open_failed {
@@ -446,7 +634,37 @@ impl TargetHarianApp {
         self.failure = None;
     }
 
+    /// The window's own controls: the autostart checkbox and the quit button (R5, R7).
+    ///
+    /// They are drawn before the failure banner, so a pass without a board still leaves a way out.
+    fn window_bar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            let mut enabled = self.autostart;
+            let checkbox = ui
+                .checkbox(&mut enabled, "Jalankan saat Windows menyala")
+                .on_hover_text(
+                "Daftarkan aplikasi ini di HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run",
+            );
+            if checkbox.changed() {
+                // Only the intent: the registry is written by the next `logic` pass (R-3).
+                self.request_autostart(enabled);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .button("Keluar")
+                    .on_hover_text("Hentikan aplikasi dan lepas ikon tray")
+                    .clicked()
+                {
+                    // Only the intent: `logic` marks the app as leaving and closes on the next
+                    // pass, so no window command leaves this draw (R-6).
+                    self.request_quit();
+                }
+            });
+        });
+    }
+
     fn draw(&mut self, ui: &mut egui::Ui) {
+        self.window_bar(ui);
         if let Some(message) = &self.failure {
             let tint = ui.visuals().error_fg_color;
             ui.horizontal(|ui| {

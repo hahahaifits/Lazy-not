@@ -195,6 +195,7 @@ dependencies = [
  "eframe",
  "egui_extras",
  "store",
+ "windows",
 ]
 
 [[package]]

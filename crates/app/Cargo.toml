@@ -15,3 +15,13 @@ egui_extras = { version = "0.38.1", features = ["svg"] }
 # The only crate in the workspace that may read the wall clock: the app turns it into `now`
 # values it passes to `core`. `core` and `store` keep chrono without the `clock` feature.
 chrono = { version = "0.4", features = ["clock"] }
+# Owner decision P-WIN32-B (2026-12-29): the notification-area icon, the single-instance lock, and
+# the autostart registry value use the official bindings instead of hand-written FFI. M5.2 adds
+# `Win32_UI_Notifications` for toasts; it is deliberately absent here.
+windows = { version = "0.62.2", features = [
+    "Win32_Foundation",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+    "Win32_System_Registry",
+    "Win32_System_LibraryLoader",
+] }
