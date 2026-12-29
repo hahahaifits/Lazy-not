@@ -32,7 +32,7 @@ Status: baseline kerja, bukan spesifikasi final. Status harian di `docs/PROGRESS
 | **M5** | Tray, notifikasi, penjadwal | Pengingat muncul saat window tersembunyi, di Windows |
 | **M6** | Pakai nyata 7 hari | 7 hari berturut-turut mencatat; setiap gangguan tercatat di `docs/PROGRESS.md`; data utuh |
 | **GERBANG KEPUTUSAN** | Lihat §7 | Tanpa lulus, v0.2 tidak dimulai |
-| **v0.2** (bersyarat) | Tiga pengaturan timer per task; pelacakan aplikasi dan judul tab; `windows` masuk build bawaan | Timer konsisten saat window tersembunyi; segmen tercatat tanpa `timer_tick`; `cargo test --workspace` lulus |
+| **v0.2** (bersyarat) | Tiga pengaturan timer per task; pelacakan aplikasi dan judul tab | Timer konsisten saat window tersembunyi; segmen tercatat tanpa `timer_tick`; `cargo test --workspace` lulus |
 | **v0.3** (bersyarat) | Poin dinamis; tema Kalender slot lalu tema lain; ekstensi browser | Putusan Adopt / Defer / Reject per tema, diuji di Windows |
 | **v0.4** (bersyarat) | `Asian Strict` memblokir memakai pemantau yang sama | Blokir dan overlay hanya aktif di mode itu; mode lain tidak terpengaruh |
 
@@ -50,7 +50,7 @@ Sumber kebenaran keputusan lintas tahap. Perubahan butuh izin pemilik. Keputusan
 | ID | `TaskId` dan `EventId` memakai UUIDv7 kanonik, dibuat lokal tanpa koordinasi | rencana multi-device + cloud: ID harus unik saat data digabung (ADR-0005) | 2026-12-28 |
 | Sumber data | Tabel `event` append-only; skor dihitung ulang dari event, tidak disimpan | undo dan hitung ulang berlaku surut (ADR-0001) | 2026-12-28 |
 | eframe 0.38.1 | Tampilan di `App::ui`, pekerjaan latar di `App::logic`; `App::update` tidak dipakai | `App::logic` tetap dipanggil saat window tersembunyi dengan `request_repaint` (ADR-0003) | 2026-12-28 |
-| Pemantau jendela | Mengamati di semua mode (opt-in per task); memblokir hanya di `Asian Strict`; `windows` masuk build bawaan mulai v0.2, overlay/minimize di balik feature `asian-strict` | pelacakan aplikasi v0.2 membutuhkan pemantau di semua mode (ADR-0002) | 2026-12-28 |
+| Pemantau jendela | Mengamati di semua mode (opt-in per task); memblokir hanya di `Asian Strict`; `windows` masuk build bawaan mulai M5.1 (P-WIN32-B, 2026-12-29), overlay/minimize di balik feature `asian-strict` | pelacakan aplikasi v0.2 membutuhkan pemantau di semua mode (ADR-0002); tray M5.1 tidak mungkin tanpa Win32 | 2026-12-28 |
 | Tema | `trait Skin` ditunda sampai tema ke-2 (Kalender slot, v0.3) | satu tema belum membuktikan seam yang benar | 2026-12-28 |
 | Ikon | Semua ikon UI dari icons-d2; SVG di-vendor di `assets/icons/`, kredit di `THIRD-PARTY-NOTICES.md` | satu bahasa visual dan lisensi jelas; tidak ada paket Rust resmi (ADR-0006) | 2026-12-28 |
 
@@ -98,7 +98,7 @@ Catatan keputusan 2026-12-28: paket `crates/core` tetap bernama `core`, dan depe
 
 - Desain sinkronisasi cloud (konflik `event`, auth, enkripsi, identitas perangkat) — butuh ADR baru sebelum tahap cloud dimulai.
 - Pemuatan ikon: `egui_extras` fitur `svg` sebagai dependensi baru, atau rasterisasi SVG saat build — perlu konfirmasi sebelum M3.1.
-- Versi minimum Windows yang didukung dan mesin uji — perlu sebelum M5.
+- Versi minimum Windows: Windows 10 21H2 (10.0.19044) dan Windows 11 (P-MINWIN-A, 2026-12-29). Mesin uji: 10.0.19044; Windows 11 belum teruji di mesin mana pun.
 - Nama produk/repo final (sekarang "Target Harian"; folder kerja `Project_LazyNot`).
 - Apakah `Blueprint aplikasi target harian.md` tetap di root sebagai acuan atau dipindah ke `docs/` setelah v0.1.
 
