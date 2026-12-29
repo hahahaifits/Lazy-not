@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use core::TaskId;
+
 /// Why a store operation could not complete.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StoreError {
@@ -15,6 +17,8 @@ pub enum StoreError {
     UnknownSchemaVersion { found: i64, known: i64 },
     /// An import needs exactly one caller-made id per valid row; the counts differed.
     IdCount { rows: usize, ids: usize },
+    /// A day's copy was asked for a template that is not in the file; nothing was written.
+    MissingTemplate { id: TaskId },
     /// Text read back from the database does not mean what its column promises.
     Corrupt { what: &'static str, message: String },
 }
@@ -32,6 +36,10 @@ impl fmt::Display for StoreError {
             StoreError::IdCount { rows, ids } => write!(
                 f,
                 "jumlah id ({ids}) tidak sama dengan jumlah baris sah ({rows})"
+            ),
+            StoreError::MissingTemplate { id } => write!(
+                f,
+                "template {id} tidak ada di database; tidak ada task yang dibuat untuk Hari ini"
             ),
             StoreError::Corrupt { what, message } => {
                 write!(f, "{what} di database rusak: {message}")

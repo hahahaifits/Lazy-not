@@ -4,13 +4,18 @@
 //! entropy always arrive as parameters, which keeps `snapshot()` reproducible in tests.
 
 mod action;
+mod day;
 mod id;
 mod import;
 mod model;
 mod score;
 
 pub use action::{record_action, ActionError};
+pub use day::day_of;
 pub use id::{EventId, IdParseError, TaskId};
-pub use import::{import_csv, DayEntry, Days, ImportError, ImportOutcome, ImportRow};
+pub use import::{
+    import_csv, parse_days_text, DayEntry, Days, DaysTextError, ImportError, ImportOutcome,
+    ImportRow,
+};
 pub use model::{Action, Card, CardStatus, Event, EventKind, Grade, Snapshot, Task, TaskKind};
 pub use score::{grade_for, snapshot, DEFAULT_ALPHA};

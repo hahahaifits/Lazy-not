@@ -19,7 +19,7 @@ Verifikasi    : Tes ditulis lebih dulu dan MERAH, lalu hijau:
                 - `cargo test -p core` → exit 0, 60 tes (9 + 5 + 18 + 7 + 5 + 5 + 11), 0 gagal; 53 tes lama hijau tanpa berkasnya diubah
                 - `cargo test -p store` → exit 0, 28 tes (13 `data` + 11 `import` + 4 `schema`), 0 gagal
                 - `cargo check --workspace` → exit 0
-                - `cargo test --workspace` → exit 0, 87 tes, 0 gagal
+                - `cargo test --workspace` → exit 0, 88 tes, 0 gagal
                 - `cargo clippy --workspace --all-targets -- -D warnings` → exit 0
                 - `cargo fmt --all -- --check` → exit 0
                 - `rg "Local::now|Utc::now|SystemTime|std::time|datetime\('now'\)|date\('now'\)" crates/store/src` → 0 kecocokan

@@ -4,7 +4,7 @@
 //! always `,`; a `;` only separates entries inside one value (e.g. `days` = `mon;thu`). A UTF-8
 //! BOM is dropped here because the `csv` crate keeps it in the first header name.
 
-use chrono::{NaiveDate, NaiveTime, Weekday};
+use chrono::{Datelike, NaiveDate, NaiveTime, Weekday};
 
 use crate::TaskKind;
 
@@ -18,6 +18,48 @@ pub enum DayEntry {
 /// The parsed `days` column: a range expanded in order, a single date, or a `;` list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Days(pub Vec<DayEntry>);
+
+impl Days {
+    /// True when a template with this schedule appears on `date`.
+    ///
+    /// An empty schedule matches every date (P-DAYS-A, 2026-12-29): a template imported without a
+    /// `days` column is a routine that shows up every Hari.
+    pub fn includes(&self, date: NaiveDate) -> bool {
+        self.0.is_empty()
+            || self.0.iter().any(|entry| match entry {
+                DayEntry::Weekday(day) => *day == date.weekday(),
+                DayEntry::Date(when) => *when == date,
+            })
+    }
+}
+
+/// Why the `days` text stored in `template.days` could not be read back into a schedule.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DaysTextError {
+    /// The parser's own sentence, naming the part it could not read.
+    pub message: String,
+}
+
+impl std::fmt::Display for DaysTextError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "jadwal `days` tidak terbaca: {}", self.message)
+    }
+}
+
+impl std::error::Error for DaysTextError {}
+
+/// Reads the `days` text stored in `template.days` back into a schedule.
+///
+/// Empty text is the empty schedule, which [`Days::includes`] matches on every date (P-DAYS-A).
+/// Text the CSV parser would reject is refused here instead of being read as "never matches", so a
+/// broken schedule stays visible.
+pub fn parse_days_text(text: &str) -> Result<Days, DaysTextError> {
+    match parse_days(text) {
+        Ok(Some(days)) => Ok(days),
+        Ok(None) => Ok(Days(Vec::new())),
+        Err(message) => Err(DaysTextError { message }),
+    }
+}
 
 impl std::fmt::Display for Days {
     /// The canonical text for `template.days`: entries joined by `;`.

@@ -1,0 +1,11 @@
+//! Board and window of Target Harian.
+//!
+//! The board, its card text, and the icon list are separate from the window so `cargo test -p app`
+//! can check them without opening one.
+
+pub mod app;
+pub mod board;
+pub mod icons;
+
+/// The window itself, re-exported so the binary only names one type.
+pub use app::TargetHarianApp;

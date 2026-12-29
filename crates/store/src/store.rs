@@ -77,6 +77,20 @@ pub struct ImportReport {
     pub skipped: usize,
 }
 
+/// What one materialisation did: rows written, rows left alone because the day had them already.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MaterializeReport {
+    pub written: usize,
+    pub skipped: usize,
+}
+
+/// One row to create for a Hari: the template to copy and the id made by the caller.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NewDayTask {
+    pub template_id: TaskId,
+    pub task_id: TaskId,
+}
+
 /// Handle on one SQLite file.
 #[derive(Debug)]
 pub struct Store {
@@ -329,6 +343,69 @@ impl Store {
         Ok(())
     }
 
+    /// Copies the templates that apply to one Hari into `task_harian`.
+    ///
+    /// The caller decides which templates apply (the `days` rule lives in `core`) and makes every
+    /// id: this crate reads no clock and no entropy source. Each row copies `title`, `category`,
+    /// `kind`, `target`, `unit`, `due_time`, and `weight` from its template, so the copy keeps the
+    /// unit the template was imported with.
+    ///
+    /// Idempotent: `UNIQUE (template_id, day)` means a second call for the same Hari writes
+    /// nothing. All rows of one call share a transaction: a template id that is not stored rolls
+    /// the whole call back instead of leaving half a day behind.
+    pub fn materialize_day(
+        &self,
+        day: NaiveDate,
+        entries: &[NewDayTask],
+    ) -> Result<MaterializeReport, StoreError> {
+        if entries.is_empty() {
+            return Ok(MaterializeReport {
+                written: 0,
+                skipped: 0,
+            });
+        }
+
+        let tx = self
+            .conn
+            .unchecked_transaction()
+            .map_err(|error| database("mulai materialisasi Hari", error))?;
+        let mut report = MaterializeReport {
+            written: 0,
+            skipped: 0,
+        };
+
+        for entry in entries {
+            if !template_exists(&tx, entry.template_id)? {
+                return Err(StoreError::MissingTemplate {
+                    id: entry.template_id,
+                });
+            }
+            let changed = tx
+                .execute(
+                    "INSERT OR IGNORE INTO task_harian
+                         (id, template_id, day, title, category, kind, target, unit, due_time, weight)
+                     SELECT ?1, t.id, ?2, t.title, t.category, t.kind, t.target, t.unit,
+                            t.due_time, t.weight
+                     FROM template t WHERE t.id = ?3",
+                    params![
+                        entry.task_id.to_string(),
+                        day_text(day),
+                        entry.template_id.to_string(),
+                    ],
+                )
+                .map_err(|error| database("tulis task harian", error))?;
+            if changed == 0 {
+                report.skipped += 1;
+            } else {
+                report.written += 1;
+            }
+        }
+
+        tx.commit()
+            .map_err(|error| database("selesaikan materialisasi Hari", error))?;
+        Ok(report)
+    }
+
     /// Appends one event. There is no update and no delete counterpart.
     ///
     /// `at` keeps whole seconds: sub-second digits are dropped before writing, so reading the row
@@ -483,6 +560,18 @@ fn event_from_row(row: &Row<'_>) -> Result<Event, StoreError> {
         at: parse_timestamp("at event", &at)?,
         kind,
     })
+}
+
+/// True when a template with this id is in the file.
+fn template_exists(conn: &Connection, id: TaskId) -> Result<bool, StoreError> {
+    conn.query_row(
+        "SELECT 1 FROM template WHERE id = ?1",
+        [id.to_string()],
+        |_| Ok(()),
+    )
+    .optional()
+    .map_err(|error| database("baca template", error))
+    .map(|found| found.is_some())
 }
 
 /// The key an import uses to decide whether a row is already stored.

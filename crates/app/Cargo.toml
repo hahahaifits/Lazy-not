@@ -1,0 +1,17 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+core = { path = "../core" }
+store = { path = "../store" }
+# eframe 0.38.1 is locked by ROADMAP.md §4: the screen is drawn in `App::ui` and background work
+# happens in `App::logic`; `App::update` does not exist in this version.
+eframe = "0.38.1"
+# `svg` is the owner-approved way to load the vendored Solar icons (P-ICON-A, 2026-12-29).
+egui_extras = { version = "0.38.1", features = ["svg"] }
+# The only crate in the workspace that may read the wall clock: the app turns it into `now`
+# values it passes to `core`. `core` and `store` keep chrono without the `clock` feature.
+chrono = { version = "0.4", features = ["clock"] }

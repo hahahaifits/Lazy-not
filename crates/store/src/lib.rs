@@ -24,5 +24,6 @@ mod store;
 pub use error::StoreError;
 pub use schema::SCHEMA_VERSION;
 pub use store::{
-    ConnectionFlags, DayData, ImportPreview, ImportReport, PreviewRow, Store, TemplateRecord,
+    ConnectionFlags, DayData, ImportPreview, ImportReport, MaterializeReport, NewDayTask,
+    PreviewRow, Store, TemplateRecord,
 };
