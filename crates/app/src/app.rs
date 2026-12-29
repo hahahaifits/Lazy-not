@@ -1,18 +1,23 @@
-//! The eframe application: `logic` reads and computes, `ui` only draws.
+//! The eframe application: `logic` reads, writes, and computes; `ui` only draws and collects
+//! clicks.
 //!
-//! `logic` is the single place that reads the wall clock, opens and reads the store, and computes a
-//! [`Snapshot`]. `ui` draws the last snapshot and nothing else, so no frame touches SQLite
-//! (PLAN M3.1 R2, R8).
+//! `logic` is the single place that reads the wall clock, opens the store, and computes a
+//! [`Snapshot`]; `ui` pushes [`Action`]s into a queue instead of writing, so no frame touches
+//! SQLite (PLAN M3.1 R2, M3.2 R2). One queued click becomes one event, written by `logic`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use chrono::{Local, NaiveDate, NaiveDateTime};
-use core::{day_of, parse_days_text, snapshot, Snapshot, TaskId};
+use chrono::{Local, NaiveDate, NaiveDateTime, Timelike};
+use core::{
+    day_of, parse_days_text, record_action, snapshot, Action, Event, EventId, Snapshot, TaskId,
+};
 use eframe::egui;
-use store::{DayData, NewDayTask, Store, StoreError};
+use store::{DayData, NewDayTask, Store, StoreError, TemplateRecord};
 
 use crate::board;
+use crate::form::{self, TaskForm};
 use crate::icons::Icon;
 
 /// Environment variable that points the app at another database file.
@@ -23,6 +28,8 @@ pub const DB_FILE_NAME: &str = "target-harian.sqlite";
 pub const DEFAULT_DAY_START_HOUR: u32 = 4;
 /// Longest gap between repaints while nothing happens: keeps "telat" and E(t) fresh.
 pub const REPAINT_AFTER: Duration = Duration::from_secs(30);
+/// Gap between repaints while a duration timer runs, so its minutes stay current.
+pub const TIMER_REPAINT_AFTER: Duration = Duration::from_secs(1);
 /// Ids one millisecond can carry before the millisecond is advanced.
 const IDS_PER_MILLIS: u128 = 4096;
 
@@ -39,11 +46,27 @@ pub struct TargetHarianApp {
     data_day: Option<NaiveDate>,
     /// Rows of the current day, kept so `snapshot` can be recomputed without reading SQLite.
     data: Option<DayData>,
+    /// The stored templates, so the edit list needs no query per frame.
+    templates: Vec<TemplateRecord>,
     /// The last computed board; `ui` draws this and nothing else.
     snapshot: Option<Snapshot>,
     /// User-facing failure of the last pass, shown instead of the board.
     failure: Option<String>,
-    /// Id source for the tasks of a newly materialised day.
+    /// User-facing verdict of the last click, shown above the board once and then dropped.
+    ///
+    /// It is not cleared by a `logic` pass: a sentence born while drawing would otherwise be wiped
+    /// before the next draw ever shows it (R-7). `draw` takes it.
+    notice: Option<String>,
+    /// Clicks collected by `ui`, processed one by one in the next `logic` pass.
+    queue: Vec<Action>,
+    /// The add/edit form while it is open.
+    form: Option<TaskForm>,
+    /// What the user typed into each amount box.
+    amounts: board::Amounts,
+    /// How many times one Hari was read from SQLite; the swap of the cached day and a write are
+    /// the only causes.
+    day_loads: u32,
+    /// Id source for the tasks of a newly materialised day and for new events.
     ids: IdMaker,
 }
 
@@ -55,8 +78,14 @@ impl Default for TargetHarianApp {
             day_start_hour: DEFAULT_DAY_START_HOUR,
             data_day: None,
             data: None,
+            templates: Vec::new(),
             snapshot: None,
             failure: None,
+            notice: None,
+            queue: Vec::new(),
+            form: None,
+            amounts: HashMap::new(),
+            day_loads: 0,
             ids: IdMaker::new(0),
         }
     }
@@ -68,7 +97,7 @@ impl eframe::App for TargetHarianApp {
         // milliseconds stamps the ids (PLAN R-3).
         let now = Local::now();
         self.refresh(now.naive_local(), unix_millis(now));
-        ctx.request_repaint_after(REPAINT_AFTER);
+        ctx.request_repaint_after(self.repaint_after());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
@@ -87,19 +116,114 @@ impl TargetHarianApp {
         self.failure.as_deref()
     }
 
+    /// The verdict of the last click, if it was refused.
+    pub fn notice(&self) -> Option<&str> {
+        self.notice.as_deref()
+    }
+
     /// The Hari the cached rows belong to, once a pass has loaded one.
     pub fn data_day(&self) -> Option<NaiveDate> {
         self.data_day
     }
 
-    /// One pass over the data: open the file if needed, load the Hari when it changes, recompute the
-    /// snapshot from the cached rows.
+    /// The stored templates, in the order the edit list draws them.
+    pub fn templates(&self) -> &[TemplateRecord] {
+        &self.templates
+    }
+
+    /// The open form, if any.
+    pub fn form(&self) -> Option<&TaskForm> {
+        self.form.as_ref()
+    }
+
+    /// The open form, for a headless test that fills it in.
+    pub fn form_mut(&mut self) -> Option<&mut TaskForm> {
+        self.form.as_mut()
+    }
+
+    /// How many times one Hari was read from SQLite since the window opened.
+    pub fn day_loads(&self) -> u32 {
+        self.day_loads
+    }
+
+    /// The gap to the next repaint: one second while a duration timer runs.
     ///
-    /// `now` is the local wall clock used for the Hari and for `snapshot`; `now_millis` is the same
-    /// instant as Unix milliseconds, so a new id carries a real Unix timestamp.
+    /// Outside a running timer the board is refreshed at [`REPAINT_AFTER`], because "telat" and
+    /// E(t) still have to move.
+    pub fn repaint_after(&self) -> Duration {
+        let running = self
+            .snapshot
+            .as_ref()
+            .map(|snapshot| snapshot.cards.iter().any(|card| card.timer_running))
+            .unwrap_or(false);
+        if running {
+            TIMER_REPAINT_AFTER
+        } else {
+            REPAINT_AFTER
+        }
+    }
+
+    /// Queues one action, exactly as a card control does when it is clicked.
+    pub fn queue_action(&mut self, action: Action) {
+        self.queue.push(action);
+    }
+
+    /// Applies what one draw pass collected: a click joins the queue, a sentence becomes the notice.
+    ///
+    /// `ui` hands the board's intents to this method; the headless test hands it the same
+    /// `Intent::Message` the amount box produces, so the life of a sentence born while drawing is
+    /// checked without a window (R-7).
+    pub fn apply_intents(&mut self, intents: Vec<board::Intent>) {
+        for intent in intents {
+            match intent {
+                board::Intent::Action(action) => self.queue.push(action),
+                board::Intent::Message(message) => self.notice = Some(message),
+            }
+        }
+    }
+
+    /// Opens an empty form for a new task.
+    pub fn begin_new_task(&mut self) {
+        self.form = Some(TaskForm::new_task());
+    }
+
+    /// Opens the form on a stored template; false when the id is not in the list.
+    pub fn begin_edit_task(&mut self, id: TaskId) -> bool {
+        match self.templates.iter().find(|template| template.id == id) {
+            Some(record) => {
+                self.form = Some(TaskForm::from_record(record));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Asks `logic` to validate and save the open form; false when no form is open.
+    pub fn request_save(&mut self) -> bool {
+        match self.form.as_mut() {
+            Some(form) => {
+                form.save_requested = true;
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// One pass with an injected clock, for the headless tests. `logic` passes the real clock.
+    pub fn pass_at(&mut self, now: NaiveDateTime, now_millis: u64) {
+        self.refresh(now, now_millis);
+    }
+
+    /// One pass over the data: save an open form, open the file if needed, load the Hari when it
+    /// changes, process queued clicks, then recompute the snapshot from the cached rows.
+    ///
+    /// `now` is the local wall clock used for the Hari, for new events, and for `snapshot`;
+    /// `now_millis` is the same instant as Unix milliseconds, so a new id carries a real Unix
+    /// timestamp.
     fn refresh(&mut self, now: NaiveDateTime, now_millis: u64) {
         // The id clock moves to this pass's instant before any id is made: a Hari materialised
         // after midnight carries the time it was written, not the time the window opened (R-4).
+        // `notice` is deliberately left alone here: `draw` takes it after showing it once (R-7).
         self.ids.advance_to(now_millis);
 
         if self.store.is_none() {
@@ -130,14 +254,76 @@ impl TargetHarianApp {
         let Some(store) = &self.store else {
             return;
         };
-        if self.data_day != Some(day) {
+
+        // A form save is the only write that is not an event. It runs before the day is read, so a
+        // new task can show up in this same pass.
+        let mut reload = false;
+        let mut close_form = false;
+        if let Some(active) = self.form.as_mut() {
+            if active.save_requested {
+                active.save_requested = false;
+                match save_form(store, &mut self.ids, active) {
+                    Ok(()) => {
+                        reload = true;
+                        close_form = true;
+                    }
+                    Err(message) => active.error = Some(message),
+                }
+            }
+        }
+        if close_form {
+            self.form = None;
+        }
+
+        // The cached Hari is read (and materialised) when the Hari changes or after a write.
+        if self.data_day != Some(day) || reload {
             match load_day(store, day, &mut self.ids) {
-                Ok(data) => {
+                Ok((data, templates)) => {
                     self.data = Some(data);
+                    self.templates = templates;
                     self.data_day = Some(day);
+                    self.day_loads += 1;
                 }
                 Err(message) => {
                     self.failure = Some(message);
+                    return;
+                }
+            }
+        }
+
+        // One queued click becomes one event, appended one after another. A refused action writes
+        // nothing and leaves one Indonesian sentence on screen (R3).
+        let mut wrote = false;
+        if !self.queue.is_empty() {
+            let queued = std::mem::take(&mut self.queue);
+            if let Some(data) = self.data.as_mut() {
+                for action in queued {
+                    let id = self.ids.next_event();
+                    match record_action(&data.tasks, &data.events, action, now, id) {
+                        Ok(event) => match store.append_event(&event) {
+                            Ok(()) => {
+                                data.events.push(stored_event(event));
+                                wrote = true;
+                            }
+                            Err(error) => {
+                                self.notice = Some(format!("aksi tidak tersimpan: {error}"));
+                            }
+                        },
+                        Err(error) => self.notice = Some(error.to_string()),
+                    }
+                }
+            }
+        }
+        if wrote {
+            // The cache is refreshed once, not once per click, and the snapshot below is computed
+            // from it (R5).
+            match store.day_data(day) {
+                Ok(data) => {
+                    self.data = Some(data);
+                    self.day_loads += 1;
+                }
+                Err(error) => {
+                    self.failure = Some(read_message(error));
                     return;
                 }
             }
@@ -151,7 +337,7 @@ impl TargetHarianApp {
         }
     }
 
-    fn draw(&self, ui: &mut egui::Ui) {
+    fn draw(&mut self, ui: &mut egui::Ui) {
         if let Some(message) = &self.failure {
             let tint = ui.visuals().error_fg_color;
             ui.horizontal(|ui| {
@@ -160,13 +346,50 @@ impl TargetHarianApp {
             });
             return;
         }
+        // Drawn once, then taken: a sentence born while drawing (the amount box) or by this pass's
+        // `logic` gets one frame on screen instead of being cleared before it is ever seen (R-7).
+        if let Some(message) = self.notice.take() {
+            let tint = ui.visuals().warn_fg_color;
+            ui.horizontal(|ui| {
+                ui.add(Icon::Error.image(tint, crate::icons::INLINE_SIZE));
+                ui.label(egui::RichText::new(message).color(tint));
+            });
+        }
+
+        if let Some(command) = form::schedule_panel(ui, &self.templates) {
+            match command {
+                form::ScheduleCommand::NewTask => self.begin_new_task(),
+                form::ScheduleCommand::EditTask(id) => {
+                    self.begin_edit_task(id);
+                }
+            }
+        }
+
+        if self.form.is_some() {
+            let mut cancel = false;
+            if let Some(active) = self.form.as_mut() {
+                match form::draw_form(ui, active) {
+                    form::FormCommand::None => {}
+                    form::FormCommand::Save => active.save_requested = true,
+                    form::FormCommand::Cancel => cancel = true,
+                }
+            }
+            if cancel {
+                self.form = None;
+            }
+        }
+
+        let mut intents = Vec::new();
         match &self.snapshot {
-            Some(snapshot) => board::draw(ui, snapshot),
+            Some(snapshot) => {
+                board::draw(ui, snapshot, &mut self.amounts, &mut intents);
+            }
             None => {
                 let tint = ui.visuals().weak_text_color();
                 ui.label(egui::RichText::new(board::EMPTY_BOARD).color(tint));
             }
         }
+        self.apply_intents(intents);
     }
 }
 
@@ -192,7 +415,7 @@ fn open_store() -> Result<Store, String> {
 
 /// Reads `day_start_hour`; the schema already stores the 04:00 default.
 fn read_day_start_hour(store: &Store) -> Result<u32, String> {
-    let Some(text) = store.get_setting("day_start_hour").map_err(store_message)? else {
+    let Some(text) = store.get_setting("day_start_hour").map_err(read_message)? else {
         return Ok(DEFAULT_DAY_START_HOUR);
     };
     let hour: u32 = text
@@ -206,8 +429,23 @@ fn read_day_start_hour(store: &Store) -> Result<u32, String> {
 }
 
 /// Materialises the day once, then reads it: one write transaction and one read per Hari.
-fn load_day(store: &Store, day: NaiveDate, ids: &mut IdMaker) -> Result<DayData, String> {
-    let templates = store.templates().map_err(store_message)?;
+fn load_day(
+    store: &Store,
+    day: NaiveDate,
+    ids: &mut IdMaker,
+) -> Result<(DayData, Vec<TemplateRecord>), String> {
+    let templates = materialize_day(store, day, ids)?;
+    let data = store.day_data(day).map_err(read_message)?;
+    Ok((data, templates))
+}
+
+/// Writes one `task_harian` row per template that applies to `day`, then returns the templates.
+fn materialize_day(
+    store: &Store,
+    day: NaiveDate,
+    ids: &mut IdMaker,
+) -> Result<Vec<TemplateRecord>, String> {
+    let templates = store.templates().map_err(read_message)?;
     let mut entries = Vec::with_capacity(templates.len());
     for template in &templates {
         let days = parse_days_text(&template.days)
@@ -221,18 +459,53 @@ fn load_day(store: &Store, day: NaiveDate, ids: &mut IdMaker) -> Result<DayData,
     }
     store
         .materialize_day(day, &entries)
-        .map_err(store_message)?;
-    store.day_data(day).map_err(store_message)
+        .map_err(write_message)?;
+    Ok(templates)
 }
 
-fn store_message(error: StoreError) -> String {
+/// Validates the open form and writes one `template`: an insert when it adds, an update when it
+/// edits. A recorded Hari is never touched (R8, A-EDIT-FUTURE).
+fn save_form(store: &Store, ids: &mut IdMaker, form: &mut TaskForm) -> Result<(), String> {
+    let input = form::validate(form)?;
+    let record = TemplateRecord {
+        id: form.editing.unwrap_or_else(|| ids.next()),
+        title: input.title,
+        category: input.category,
+        kind: input.kind,
+        target: input.target,
+        unit: input.unit,
+        due_time: input.due_time,
+        weight: input.weight,
+        days: input.days.to_string(),
+    };
+    match form.editing {
+        Some(_) => store.update_template(&record).map_err(write_message)?,
+        None => store.insert_template(&record).map_err(write_message)?,
+    }
+    Ok(())
+}
+
+fn read_message(error: StoreError) -> String {
     format!("data tidak dapat dibaca: {error}")
+}
+
+fn write_message(error: StoreError) -> String {
+    format!("data tidak tersimpan: {error}")
+}
+
+/// The event exactly as `Store::append_event` writes it: whole seconds, no fraction.
+///
+/// Keeping the cached copy identical to the stored row means the following actions in the same
+/// pass read the same log the next pass would read back (P-TZ-A).
+fn stored_event(mut event: Event) -> Event {
+    event.at = event.at.with_nanosecond(0).unwrap_or(event.at);
+    event
 }
 
 /// Local id source: the caller's millisecond clock plus a counter inside that millisecond.
 ///
 /// `core` masks the counter to 12 bits, so an overflow advances the millisecond instead of reusing
-/// a value.
+/// a value. `TaskId` and `EventId` come from the same clock (PLAN R4).
 #[derive(Debug, Clone, Copy)]
 struct IdMaker {
     millis: u64,
@@ -257,13 +530,24 @@ impl IdMaker {
     }
 
     fn next(&mut self) -> TaskId {
+        let (millis, counter) = self.take();
+        TaskId::new(millis, counter)
+    }
+
+    fn next_event(&mut self) -> EventId {
+        let (millis, counter) = self.take();
+        EventId::new(millis, counter)
+    }
+
+    /// One unused `(millisecond, counter)` pair, advancing the millisecond when it is spent.
+    fn take(&mut self) -> (u64, u128) {
         if self.counter >= IDS_PER_MILLIS {
             self.millis = self.millis.saturating_add(1);
             self.counter = 0;
         }
-        let id = TaskId::new(self.millis, self.counter);
+        let pair = (self.millis, self.counter);
         self.counter += 1;
-        id
+        pair
     }
 }
 

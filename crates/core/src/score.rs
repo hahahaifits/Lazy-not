@@ -71,6 +71,7 @@ pub fn snapshot(
             achieved: achieved.floor() as u32,
             ratio,
             status,
+            timer_running: tally.running,
             late: is_late(task, status, now),
         });
     }

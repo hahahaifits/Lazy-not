@@ -1,11 +1,15 @@
 //! The three-column board: the grouping and the card text first, the pixels second.
 //!
 //! Column grouping, the text of one card, and the "telat" marker are pure functions here, so they
-//! can be tested without opening a window (PLAN M3.1 R10).
+//! can be tested without opening a window (PLAN M3.1 R10). Since M3.2 a card also carries its
+//! controls; a click only queues an [`Intent`], it never writes (PLAN M3.2 R2).
 
-use core::{Card, CardStatus, Snapshot, TaskKind};
+use std::collections::HashMap;
+
+use core::{Action, Card, CardStatus, Snapshot, TaskId, TaskKind};
 use eframe::egui;
 
+use crate::controls::{self, Control};
 use crate::icons::{self, Icon};
 
 /// Heading of the column for tasks that have not started.
@@ -18,6 +22,18 @@ pub const DONE_TITLE: &str = "Selesai";
 pub const EMPTY_BOARD: &str = "Belum ada task untuk hari ini.";
 /// The label of a card that is past its due time and still unfinished.
 pub const LATE_LABEL: &str = "telat";
+
+/// What one click on the board asks the window to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Intent {
+    /// Queue this action for the next `logic` pass.
+    Action(Action),
+    /// Show this Indonesian sentence instead of writing anything.
+    Message(String),
+}
+
+/// The text a user typed into each amount box, kept by card id.
+pub type Amounts = HashMap<TaskId, String>;
 
 /// One column: its heading and the cards that belong to it, in `Snapshot` order.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,7 +129,14 @@ pub fn detail_line(text: &CardText) -> String {
 }
 
 /// Draws the board from a snapshot that was already computed.
-pub fn draw(ui: &mut egui::Ui, snapshot: &Snapshot) {
+///
+/// Clicks are collected in `intents`; nothing here opens the database or reads a clock.
+pub fn draw(
+    ui: &mut egui::Ui,
+    snapshot: &Snapshot,
+    amounts: &mut Amounts,
+    intents: &mut Vec<Intent>,
+) {
     if snapshot.cards.is_empty() {
         let tint = ui.visuals().weak_text_color();
         ui.label(egui::RichText::new(EMPTY_BOARD).color(tint));
@@ -122,12 +145,17 @@ pub fn draw(ui: &mut egui::Ui, snapshot: &Snapshot) {
     let board = columns(snapshot);
     ui.columns(board.len(), |areas| {
         for (area, column) in areas.iter_mut().zip(board.iter()) {
-            draw_column(area, column);
+            draw_column(area, column, amounts, intents);
         }
     });
 }
 
-fn draw_column(ui: &mut egui::Ui, column: &Column) {
+fn draw_column(
+    ui: &mut egui::Ui,
+    column: &Column,
+    amounts: &mut Amounts,
+    intents: &mut Vec<Intent>,
+) {
     let tint = ui.visuals().text_color();
     ui.horizontal(|ui| {
         ui.add(Icon::for_status(column.status).image(tint, icons::HEADER_SIZE));
@@ -135,11 +163,11 @@ fn draw_column(ui: &mut egui::Ui, column: &Column) {
     });
     ui.add_space(4.0);
     for card in &column.cards {
-        draw_card(ui, card);
+        draw_card(ui, card, amounts, intents);
     }
 }
 
-fn draw_card(ui: &mut egui::Ui, card: &Card) {
+fn draw_card(ui: &mut egui::Ui, card: &Card, amounts: &mut Amounts, intents: &mut Vec<Intent>) {
     let text = card_text(card);
     let tint = ui.visuals().text_color();
     egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -158,6 +186,58 @@ fn draw_card(ui: &mut egui::Ui, card: &Card) {
                 ui.label(LATE_LABEL);
             });
         }
+        draw_controls(ui, card, tint, amounts, intents);
     });
     ui.add_space(4.0);
+}
+
+/// Draws one card's controls: one click per action, plus the amount box of a count card.
+fn draw_controls(
+    ui: &mut egui::Ui,
+    card: &Card,
+    tint: egui::Color32,
+    amounts: &mut Amounts,
+    intents: &mut Vec<Intent>,
+) {
+    ui.horizontal_wrapped(|ui| {
+        for control in controls::card_controls(card) {
+            match control {
+                Control::OneClick(action) => {
+                    let button = egui::Button::image_and_text(
+                        controls::control_icon(control).image(tint, icons::ACTION_SIZE),
+                        controls::control_label(control),
+                    );
+                    if ui
+                        .add(button)
+                        .on_hover_text(controls::control_tooltip(control))
+                        .clicked()
+                    {
+                        intents.push(Intent::Action(action));
+                    }
+                }
+                Control::Amount(task_id) => {
+                    let text = amounts.entry(task_id).or_default();
+                    ui.add(
+                        egui::TextEdit::singleline(text)
+                            .hint_text("angka")
+                            .desired_width(56.0),
+                    );
+                    let button = egui::Button::image_and_text(
+                        Icon::Add.image(tint, icons::ACTION_SIZE),
+                        controls::ADD_AMOUNT_LABEL,
+                    );
+                    if ui
+                        .add(button)
+                        .on_hover_text(controls::control_tooltip(control))
+                        .clicked()
+                    {
+                        match controls::add_amount_action(task_id, text.as_str()) {
+                            Ok(action) => intents.push(Intent::Action(action)),
+                            Err(message) => intents.push(Intent::Message(message)),
+                        }
+                    }
+                }
+            }
+        }
+    });
 }

@@ -8,6 +8,8 @@ use eframe::egui;
 
 /// Inline icon size for a card line, per `docs/ICONS.md`.
 pub const INLINE_SIZE: f32 = 16.0;
+/// Card action buttons, per `docs/ICONS.md`.
+pub const ACTION_SIZE: f32 = 20.0;
 /// Column headers and section titles.
 pub const HEADER_SIZE: f32 = 20.0;
 
@@ -30,11 +32,17 @@ pub enum Icon {
     Late,
     /// A failure message.
     Error,
+    /// A button that adds an amount.
+    Add,
+    /// A button that pauses a running timer.
+    Pause,
+    /// A button that cancels the last action.
+    Undo,
 }
 
 impl Icon {
     /// Every icon this crate embeds, in the order of `assets/icons/solar/`.
-    pub const ALL: [Icon; 8] = [
+    pub const ALL: [Icon; 11] = [
         Icon::Todo,
         Icon::Running,
         Icon::Done,
@@ -43,6 +51,9 @@ impl Icon {
         Icon::Duration,
         Icon::Late,
         Icon::Error,
+        Icon::Add,
+        Icon::Pause,
+        Icon::Undo,
     ];
 
     /// The vendored file name, relative to `assets/icons/solar/`.
@@ -56,6 +67,9 @@ impl Icon {
             Icon::Duration => "stopwatch-linear.svg",
             Icon::Late => "alarm-linear.svg",
             Icon::Error => "danger-circle-linear.svg",
+            Icon::Add => "add-linear.svg",
+            Icon::Pause => "pause-linear.svg",
+            Icon::Undo => "undo-left-linear.svg",
         }
     }
 
@@ -78,6 +92,9 @@ impl Icon {
             Icon::Error => {
                 egui::include_image!("../../../assets/icons/solar/danger-circle-linear.svg")
             }
+            Icon::Add => egui::include_image!("../../../assets/icons/solar/add-linear.svg"),
+            Icon::Pause => egui::include_image!("../../../assets/icons/solar/pause-linear.svg"),
+            Icon::Undo => egui::include_image!("../../../assets/icons/solar/undo-left-linear.svg"),
         }
     }
 

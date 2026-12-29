@@ -193,6 +193,37 @@ impl Store {
         Ok(())
     }
 
+    /// Replaces the values of an existing template.
+    ///
+    /// Only the `template` row changes: `task_harian` and `event` of a recorded Hari are history
+    /// and stay untouched (PLAN M3.2 R8, A-EDIT-FUTURE). An unknown id writes nothing.
+    pub fn update_template(&self, template: &TemplateRecord) -> Result<(), StoreError> {
+        let changed = self
+            .conn
+            .execute(
+                "UPDATE template
+                 SET title = ?2, category = ?3, kind = ?4, target = ?5, unit = ?6,
+                     due_time = ?7, weight = ?8, days = ?9
+                 WHERE id = ?1",
+                params![
+                    template.id.to_string(),
+                    template.title,
+                    template.category,
+                    kind_text(template.kind),
+                    template.target,
+                    template.unit,
+                    template.due_time.map(time_text),
+                    template.weight,
+                    template.days,
+                ],
+            )
+            .map_err(|error| database("ubah template", error))?;
+        if changed == 0 {
+            return Err(StoreError::UnknownTemplate { id: template.id });
+        }
+        Ok(())
+    }
+
     /// Reads one template; `None` when the id is not in the file.
     pub fn template(&self, id: TaskId) -> Result<Option<TemplateRecord>, StoreError> {
         let mut stmt = self

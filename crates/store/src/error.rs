@@ -19,6 +19,8 @@ pub enum StoreError {
     IdCount { rows: usize, ids: usize },
     /// A day's copy was asked for a template that is not in the file; nothing was written.
     MissingTemplate { id: TaskId },
+    /// An edit named a template that is not in the file; nothing was written.
+    UnknownTemplate { id: TaskId },
     /// Text read back from the database does not mean what its column promises.
     Corrupt { what: &'static str, message: String },
 }
@@ -41,6 +43,9 @@ impl fmt::Display for StoreError {
                 f,
                 "template {id} tidak ada di database; tidak ada task yang dibuat untuk Hari ini"
             ),
+            StoreError::UnknownTemplate { id } => {
+                write!(f, "template {id} tidak ada di database; tidak ada yang diubah")
+            }
             StoreError::Corrupt { what, message } => {
                 write!(f, "{what} di database rusak: {message}")
             }

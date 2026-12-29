@@ -5,6 +5,8 @@
 
 pub mod app;
 pub mod board;
+pub mod controls;
+pub mod form;
 pub mod icons;
 
 /// The window itself, re-exported so the binary only names one type.

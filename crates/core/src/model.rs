@@ -72,6 +72,11 @@ pub struct Card {
     pub achieved: u32,
     pub ratio: f32,
     pub status: CardStatus,
+    /// True when this task's timer has a segment that has not been paused yet.
+    ///
+    /// The board draws "Mulai" or "Jeda" from this value instead of recomputing the timer rule
+    /// (PLAN M3.2 A-TIMER-VISIBLE).
+    pub timer_running: bool,
     /// True when the due time has passed and the task is still unfinished.
     pub late: bool,
 }
