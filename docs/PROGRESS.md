@@ -4,8 +4,8 @@ Legenda: `▶` aktif (hanya satu) · `✅` selesai · `⬜` belum · `⛔` gerba
 
 ## Ringkasan
 
-- Bagian aktif: M1.3: event dan undo
-- Diperbarui: 2026-12-28
+- Bagian aktif: M2.2: impor CSV dengan pratinjau
+- Diperbarui: 2026-12-29
 - Terblokir: tidak ada
 - Gerbang tertunda (⛔): tidak ada
 
@@ -49,22 +49,28 @@ Catatan sesi:
 - 2026-12-28: `REVIEW-M1.2.md` verdict REWORK (nomor baris galat bukan baris fisik untuk CRLF dan baris kosong). Perbaikan mengikuti bagian "Revisi REWORK" `PLAN-M1.2.md`: `physical_line()` di `import.rs` menghitung baris dari teks asli (offset `csv` dimajukan melewati terminator, `\r\n`/`\n`/`\r` = satu pemisah), empat tes nomor baris ditulis lebih dulu (merah: 2→3, 3→5, 5→6, 1→2), lalu hijau. Ditambah assert `kind` pada contoh Blueprint, kasus `target` kosong/`0` untuk `duration`, dan tes baris salah setelah nilai berkutip multi-baris. `cargo test -p core` 39 tes, `check`/`test --workspace`, `clippy -D warnings`, `fmt --check` exit 0. Rincian di `docs/planner/REPORT-M1.2.md`.
 - 2026-12-28: `REVIEW-M1.2.md` verdict PASS (semua kriteria lulus, 39 tes hijau, tanpa pelanggaran aturan keras; nomor baris fisik diverifikasi planner dengan 20 input adversarial). Bagian ditutup `✅` dan M1.3 dibuka `▶`.
 
-### M1.3: event dan undo ▶
+### M1.3: event dan undo ✅
 
 Tujuan: `event` progres/mulai/jeda/koreksi di `crates/core`; undo sebagai koreksi negatif.
 Selesai bila: undo mengembalikan angka sebelumnya; tidak ada jalur ubah/hapus event; tes lulus.
 Catatan sesi:
 - 2026-12-28: M1.3 mengikuti `PLAN-M1.3.md` dan asumsi A-UNDO-1..4 di dalamnya. Tes ditulis lebih dulu di `crates/core/tests/actions.rs` (9 tes) dan MERAH (exit 1: `E0432` untuk `core::record_action`/`core::ActionError`, tiga `E0599` untuk `EventKind::Correction`), lalu implementasi: `EventKind::Correction(i64)` sebagai jenis keempat, modul `crates/core/src/action.rs` (`record_action`, `ActionError`), `Action::task_id()` internal, dan `achieved_amount` di `score.rs` kini menjumlah dulu (`progress + menit timer + koreksi`) baru menjepit 0..target. `cargo test -p core` 48 tes (0+9+5+18+5+11); 21 tes M1.1 dan 18 tes M1.2 hijau tanpa diubah. `check`/`test --workspace`, `clippy -D warnings`, `fmt --check` exit 0. Rincian dan deviasi di `docs/planner/REPORT-M1.3.md`; menunggu `DIAG` + `REVIEW`.
+- 2026-12-29: `REVIEW-M1.3.md` verdict PASS (semua kriteria lulus, tanpa pelanggaran aturan keras; 8 Celah dicatat untuk bagian lain). Bagian ditutup `✅` dan M2.1 dibuka `▶`.
 
-### M2.1: skema SQLite dan migrasi ⬜
+### M2.1: skema SQLite dan migrasi ✅
 
 Tujuan: `crates/store` membuat tabel `template`, `task_harian`, `event`, `setting` beserta migrasi versi.
 Selesai bila: database baru terbuat; migrasi berjalan; API store menolak `UPDATE`/`DELETE` pada `event`.
+Catatan sesi:
+- 2026-12-29: M2.1 mengikuti `PLAN-M2.1.md` dan KEPUTUSAN pemilik P-SQL-A + P-TZ-A (`PAUSE-M2.1.md`). Crate baru `crates/store` (paket `store`): skema versi 1 (empat tabel + dua trigger `RAISE(ABORT)`), migrasi ber-transaksi dan idempoten lewat `PRAGMA user_version`, `StoreError` bertipe, `Store::day_data` sebagai satu himpunan konsisten untuk `snapshot()`. Perubahan core satu-satunya: `FromStr` untuk `TaskId`/`EventId` (R9), tes ditulis lebih dulu di `crates/core/tests/id_text.rs` (MERAH: 8 galat `E0277` "the trait bound `TaskId: FromStr` is not satisfied"), lalu hijau. `cargo test -p core` 53 tes (48 lama hijau tanpa diubah + 5 `id_text`), `cargo test -p store` 11 tes, `check`/`test --workspace`, `clippy --workspace --all-targets -- -D warnings`, `fmt --all -- --check` exit 0. Rincian, deviasi, dan temuan di `docs/planner/REPORT-M2.1.md`; menunggu `DIAG` + `REVIEW`.
+- 2026-12-29: `REVIEW-M2.1.md` verdict PASS (semua kriteria lulus, 11 tes store + 53 tes core hijau, tanpa pelanggaran aturan keras). Bagian ditutup `✅` dan M2.2 dibuka `▶`. Sembilan Celah dicatat untuk bagian lain (Celah 1/2 → R6/R9 M2.2, Celah 8 kerapian `ROADMAP.md`, Celah 9 → M3.1).
 
-### M2.2: impor CSV dengan pratinjau ⬜
+### M2.2: impor CSV dengan pratinjau ▶
 
 Tujuan: alur impor dari UI ke `crates/store` dengan pratinjau dan penolakan baris salah.
 Selesai bila: contoh CSV terimpor; tutup lalu buka aplikasi, data utuh.
+Catatan sesi:
+- 2026-12-29: M2.2 mengikuti `PLAN-M2.2.md` dengan ASUMSI A-UI-LATER (jalur store + tes integrasi, karena `crates/app` belum ada). Tes ditulis lebih dulu dan MERAH: `crates/core/tests/days_text.rs` (8 galat `E0599` "doesn't implement `Display`") dan `crates/store/tests/import.rs` + tambahan `tests/data.rs`/`schema.rs` (`E0432`/`E0599` untuk `ImportPreview`, `preview_import`, `import_templates`, `templates`, `connection_flags`, trigger `event_no_duplicate_id`). Lalu implementasi: `Display` untuk `Days` (teks kanonik `mon;thu`/`2026-12-29`, kosakata hari satu tabel), trigger ketiga `event_no_duplicate_id` (R6, menutup REPLACE sebagai sifat berkas), `Store::templates()`, `Store::preview_import()`, `Store::import_templates(outcome, ids)` dengan id dari pemanggil dan satu transaksi, `StoreError::IdCount`, `Store::connection_flags()`. `cargo test -p core` 60 tes, `cargo test -p store` 28 tes, `check`/`test --workspace` 87 tes, `clippy --workspace --all-targets -- -D warnings`, `fmt --all -- --check` exit 0. Rincian di `docs/planner/REPORT-M2.2.md`; menunggu `DIAG` + `REVIEW`.
 
 ### M3.1: papan tiga kolom dan kartu ⬜
 
@@ -118,3 +124,10 @@ Masalah di luar bagian aktif. Dicatat di sini, jangan diperbaiki sekarang.
 | 2026-12-28 | M1.1 | Dua giliran `executor` berjalan bersamaan (sesi loop dan sesi manual) sehingga sesi kedua menimpa `crates/core/tests/ids.rs` dan menambah `tests/snapshot.rs` saat sesi pertama menulis REPORT. Berkas dipulihkan persis dari snapshot (`ids.rs` = blob `7326fe7`), berkas tambahan dipindahkan ke temp; `cargo test -p core` 21 tes hijau dan `cargo check --workspace` exit 0 setelah pemulihan | sedang | perlu aturan orkestrator: satu giliran per bagian (keputusan pemilik) |
 | 2026-12-28 | M1.2 | `TaskId::new`/`EventId::new` tidak deterministik: `Uuid::new_v7` (uuid 1.30.0) mengisi bit sisa dengan RNG OS, padahal doc `crates/core/src/id.rs:3-4` menyatakan tidak ada sumber acak dan entropi disuntikkan pemanggil. Tidak melanggar keputusan terkunci (ID tetap UUIDv7 lokal), tetapi doc menyesatkan; tes tidak boleh mengandalkan ID dari `(millis, entropy)` dan sudah mengikuti batasan itu di M1.3 | rendah | `id.rs` diperbaiki di bagian lain (bukan lingkup M1.3) |
 | 2026-12-28 | M1.2 | Nilai `days` berkutip (`"mon;thu"`) diterima dan terbaca sebagai dua entri, padahal `PLAN-M1.2.md` menulis nilai `days` tidak boleh dikutip. Aturan 9 brief menyerahkan kutipan ke crate `csv`, jadi perilaku ini dianggap benar; butuh kalimat tegas di brief impor berikutnya bila kutipan harus ditolak | rendah | brief M2.2 (impor dengan pratinjau) |
+| 2026-12-29 | M2.1 | Butir "Selesai bila" `PLAN-M2.1.md` meminta `cargo tree -p store -e normal` tanpa `uuid`, tetapi `core` (dependensi store) memang memakai `uuid` sejak M1.1, sehingga `uuid` tetap muncul di subtree `core`. Store tidak bergantung langsung pada `uuid`. Kriteria perlu dirumuskan "tanpa `uuid` langsung"/"bukan dependensi store" | rendah | planner merapikan rumusan kriteria |
+| 2026-12-29 | M2.1 | Penjagaan `INSERT OR REPLACE` pada `event` bergantung pada `PRAGMA recursive_triggers = ON`: SQLite hanya menjalankan trigger `BEFORE DELETE` untuk penghapusan akibat REPLACE bila pragma itu aktif. `Store` menyalakannya di setiap koneksi (`prepare()`), tetapi koneksi mentah alat luar tanpa pragma itu masih bisa menimpa baris. Untuk aplikasi sendiri, append-only tetap dua lapis (API + trigger) | sedang | M2.2 R6: trigger `event_no_duplicate_id` menutup jalur ini sebagai sifat berkas |
+| 2026-12-29 | M2.1 | `task_harian.unit` selalu `NULL` untuk baris tulisan `Store::insert_task`, karena `core::Task` tidak punya medan `unit`; `template.unit` tetap menyimpan nilainya. Impor CSV (M2.2) harus memutuskan apakah `unit` perlu disalin ke `task_harian` | rendah | M3.1 |
+| 2026-12-29 | M2.1 | `template.id` dan `task_harian.template_id` memakai `TaskId`; belum ada tipe `TemplateId` (ASUMSI A-ID-BRIDGE di `PLAN-M2.1.md`). Cukup sampai ada pemanggil yang perlu membedakan kedua jenis id | rendah | M2.2 atau saat pemanggil membutuhkannya |
+| 2026-12-29 | M2.1 | `StoreError::Database { message }` memuat teks galat SQLite apa adanya, jadi pesan trigger `event is append-only` berbahasa Inggris di dalam bingkai `Display` berbahasa Indonesia. Perlu keputusan gaya pesan sebelum galat store tampil di UI (M3.2) | rendah | M3.2 |
+| 2026-12-29 | M2.1 | Catatan doc-debt `REVIEW-M2.1.md` Celah 8: `ROADMAP.md:100` masih mendaftar zona waktu `event` sebagai hal yang perlu diputuskan "sebelum M2", padahal P-TZ-A sudah memutuskan waktu tanpa zona. Executor tidak boleh mengedit `ROADMAP.md` | rendah | pemilik memperbarui `ROADMAP.md:100` |
+| 2026-12-29 | M2.1 | `REVIEW-M2.1.md` Celah 9: temuan `task_harian.unit` selalu `NULL` pindah ke M3.1, bukan M2.2, karena brief M2.2 sengaja tidak menulis baris `task_harian` (R4) | rendah | M3.1 |

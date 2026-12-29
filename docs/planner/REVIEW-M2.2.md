@@ -1,0 +1,42 @@
+REVIEW
+Bagian          : M2.2
+Verdict         : PASS
+Skill           : code-review (wajib; axis Standards + Spec dijalankan paralel di dua subagent terpisah), grilling (tidak dipakai: tidak ada celah desain baru di luar brief), domain-modeling (tidak dipakai: istilah sudah ada di `GLOSSARY.md`)
+
+Kriteria        : 1. Pratinjau contoh Blueprint 4 baris, 0 galat, tidak menulis → LULUS (`tests/import.rs:50-80`; `templates()` kosong + `COUNT(*)` mentah 0).
+                  2. Pratinjau CSV berbaris salah → LULUS: 2 baris sah tersisa, galat di baris fisik 3 dengan pesan `type`, nomor baris sama dengan keluaran core (`tests/import.rs:83-118`).
+                  3. Terapkan 4 template, kolom persis → LULUS: `title`/`category`/`kind`/`target`/`unit`/`due_time`/`weight`/`days` kanonik (`mon;tue;...` dan `mon;thu`) (`tests/import.rs:121-167`).
+                  4. Idempoten → LULUS: terapan kedua `written=0`, `skipped=4`, daftar tetap 4, pratinjau menandai semua sudah ada (`tests/import.rs:199-224`).
+                  5. Batch atomik → LULUS dengan koreksi premis: tesnya memakai id ganda (PRIMARY KEY), bukan pelanggaran `CHECK` (`tests/import.rs:267-290`). Premis brief tidak terjangkau dari jalur CSV: `core::import_csv` sudah menolak `kind` asing, `target` 0 untuk `count`/`duration`, dan `weight` 0 (`core/src/import.rs:231-273`), jadi baris hasil parser tidak bisa menabrak `CHECK template` (`schema.rs:28-34`). Sifat yang diminta — kegagalan SQLite di tengah batch → 0 baris tertulis + `StoreError` — terbukti pada satu-satunya jalur galat (`store.rs:277-292`) dan ketiga `CHECK` `template` diuji terpisah (`tests/data.rs:259-361`). Tes outcome rakitan tidak diminta karena di luar kontrak R1 (store menerima keluaran core).
+                  6. Gerbang M2: buka → impor → `drop` → buka ulang → baris sama, `user_version` 1 → LULUS (`tests/import.rs:316-340`; perbandingan seluruh `TemplateRecord` termasuk id).
+                  7. REPLACE tanpa `recursive_triggers` gagal; UPDATE/DELETE tetap gagal; dua pragma koneksi → LULUS (`tests/data.rs:363-428`; `tests/schema.rs:36-43` tiga trigger; `schema.rs:68-73`).
+                  8. R9 lain → LULUS: `target` negatif + `duration` 0 pada dua tabel, `kind` tak dikenal pada dua tabel, tiebreak `title,id` dan `at,id`, berkas benar-benar dibuat (`tests/data.rs:431-583`).
+                  9. Teks `Days` kanonik bolak-balik; 53 tes core lama hijau tanpa diubah → LULUS (`core/src/import.rs:22-40`; `tests/days_text.rs` 7 tes; `git status` tidak menyentuh berkas tes core lama).
+                  10. Tiga `rg` invarian = 0 → LULUS, saya jalankan ulang.
+                  11. Tanpa paket baru → LULUS: `Cargo.toml` tidak berubah untuk M2.2; `Cargo.lock` hanya memuat pohon `rusqlite`/`chrono` yang disetujui di M2.1; `cargo tree -p store` = `chrono`, `core`, `rusqlite` saja.
+                  12. `DIAG` + check/test/clippy/fmt hijau → LULUS, dengan koreksi angka: 88 tes, bukan 87 (lihat Tes).
+
+Standar         : Tidak ada pelanggaran `AGENTS.md` §2/§3. Arah dependensi benar (`store → core`; `rg "app::|crates/app"` = 0; core tanpa SQLite/egui/jam). `event` hanya ditambah; trigger `event_no_duplicate_id` menutup REPLACE sebagai sifat berkas dan tidak melemahkan `UPDATE`/`DELETE`. Tidak ada skor/agregat tersimpan, tidak ada baris per detik, waktu dan id masuk sebagai parameter (`store.rs:250-254`). `rg "panic!|unwrap\(\)|expect\(" crates/store/src` = 0. Standards subagent menyebut `weekday_text` (`core/src/import.rs:372-377`) sebagai pelanggaran §3.2 karena `get(...).map_or("")`; saya nilai itu judgement call, bukan pelanggaran: §3.2 menyasar invarian domain yang bisa dilanggar saat rilis, sedangkan indeks di sini total atas `Weekday` dan tabel 7 entri, jadi cabang `None` tak terjangkau. Tetap dicatat sebagai Celah 3 (fallback senyap bisa menyamarkan suntingan tabel kelak).
+
+Spesifikasi     : R1-R10 terpenuhi dengan koreksi premis pada R3 (lihat Kriteria 5). R4 terpenuhi perilakunya (jalur impor tidak menulis `task_harian`), tetapi belum ada bukti negatif (Celah 2). A-UI-LATER dipakai dan dilaporkan; non-tujuan v0.1 tidak tersentuh (tanpa `crates/app`, tanpa menafsirkan `days` menjadi tanggal, tanpa `TemplateId`, tanpa `day_start_hour`).
+
+Lingkup         : Tidak ada perubahan di luar "Boleh disentuh": `crates/core/src/import.rs` + `lib.rs`, `crates/core/tests/days_text.rs`, `crates/store/**`, `docs/PROGRESS.md`, `REPORT`/`STATE`. `lib.rs` dan `id_text.rs` berasal dari M2.1 yang sudah PASS. `crates/store/**` masih untracked sejak M2.1, jadi seluruh isinya ikut di diff kerja.
+
+Tes             : `DIAG-M2.2.md` hijau dan cocok dengan jalankan ulang saya: 88 tes (core 60 = 9+5+18+7+5+5+11; store 28 = 13 `data` + 11 `import` + 4 `schema`), 0 gagal, 0 ignored. `REPORT-M2.2.md:22` dan `docs/PROGRESS.md:73` menulis 87; angka per paket di baris yang sama (60 + 28) membantahnya. Bukan tes hilang, tetapi angka laporan salah (Celah 1).
+
+Verifikasi      : `cargo check --workspace` exit 0; `cargo test -p core` exit 0 (60 tes); `cargo test -p store` exit 0 (28 tes); `cargo test --workspace` exit 0 (88 tes); `cargo clippy --workspace --all-targets -- -D warnings` exit 0; `cargo fmt --all -- --check` exit 0; `cargo tree -p store -e normal --depth 1` = `chrono 0.4.46`, `core`, `rusqlite 0.37.0`; `rg "Local::now|Utc::now|SystemTime|std::time|datetime\('now'\)|date\('now'\)" crates/store/src` = 0; `rg "panic!|unwrap\(\)|expect\(" crates/store/src` = 0; `rg "UPDATE event|DELETE FROM event" crates/store/src` = 0; `rg "app::|crates/app" crates/store/src crates/core/src` = 0; 0 berkas `*.sqlite` di luar `target/` dan 0 `%TEMP%\target-harian-store-*.sqlite`. Isi `Cargo.toml`/`Cargo.lock` tidak menambah paket di luar pohon `rusqlite`/`chrono` yang disetujui di M2.1.
+
+Celah           : 1. (rendah, dokumen) `REPORT-M2.2.md:78` menautkan tes id ganda sebagai bukti kriteria CHECK tanpa menyebut substitusinya; angka `cargo test --workspace` juga tertulis 87 padahal 88. REVIEW ini memuat koreksinya; tidak ada tes tambahan yang diminta (lihat Kriteria 5).
+                  2. (rendah) R4 hanya dibuktikan dengan membaca kode: tidak ada tes yang memastikan `task_harian` tetap kosong setelah impor. Tambahkan assert itu saat M3.1 mulai menulis tabel tersebut.
+                  3. (rendah) `weekday_text` memakai `map_or("", ...)` pada tabel 7 entri; cabang itu tak terjangkau, tetapi fallback senyap lebih buruk daripada gagal bila tabel kelak disunting. Indeks langsung (`WEEKDAY_TEXT[..].0`) lebih jujur.
+                  4. (rendah) `skipped` (`store.rs:73-74,272-276`) juga menghitung baris kembar di dalam satu teks CSV, sedangkan pratinjau menandainya `already_stored: false`; perilaku wajar di bawah R3, tetapi belum diuji dan doc `skipped` kurang tepat.
+                  5. (rendah) Daftar 9 kolom `template` ditulis dua kali (`store.rs:164-176` vs `:278-291`) dan dibaca tiga kali; satu kolom baru menuntut banyak suntingan. Calon `TemplateKey`/konstanta SQL, bukan gerbang.
+                  6. (rendah) `Store` kini 617 baris untuk setting, template, hari, event, dan impor; blok impor (`:56-78,227-299`) calon modul sendiri pada bagian lain.
+                  7. (rendah) `PreviewRow.row` membuat pemanggil menulis `preview.rows[i].row.title` (`tests/import.rs:35`); nama medan `import_row` lebih jelas.
+                  8. (rendah) `already_stored` membandingkan kunci tersimpan tanpa trim (`store.rs:235,489-491`); benar selama penulis tunggal adalah importer, tetapi `insert_template` bisa membuat kembar semu.
+                  9. (rendah, dokumen) A-SCHEMA-V1 masih berlaku: berkas v1 buatan kode M2.1 akan lolos migrasi tanpa trigger baru. Tidak ada berkas seperti itu (0 `*.sqlite` di luar `target/` dan 0 di `%TEMP%`); catat bila nanti ada database nyata.
+                  10. (rendah, dokumen) `Blueprint aplikasi target harian.md:115` masih menulis importer mengenali `,` dan `;`, bertentangan dengan keputusan terkunci (kolom hanya `,`). Hanya pemilik yang boleh menyunting; executor mengikuti keputusan.
+
+Butuh pemilik   : Ya, untuk M3.1 (bukan untuk M2.2): cara memuat ikon SVG di `crates/app` menurut `ROADMAP.md:100` harus dikonfirmasi sebelum M3.1. Opsi ada di `docs/planner/PAUSE-M3.1.md`. `eframe` 0.38.1 sendiri sudah keputusan terkunci `ROADMAP.md` §4.
+
+Rekomendasi     : Pemilik menjawab `PAUSE-M3.1.md`; planner lalu menulis `PLAN-M3.1.md`; executor berikutnya menutup M2.2 (`✅`), membuka M3.1 (`▶`), lalu menjalankan brief.

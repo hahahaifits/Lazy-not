@@ -19,6 +19,26 @@ pub enum DayEntry {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Days(pub Vec<DayEntry>);
 
+impl std::fmt::Display for Days {
+    /// The canonical text for `template.days`: entries joined by `;`.
+    ///
+    /// Each weekday is spelled with the same three lowercase letters the parser reads, and each
+    /// date as `%Y-%m-%d`, so parsing this text again gives the same entries. An empty list
+    /// renders as the empty string, which the parser reads back as `None`.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for (index, entry) in self.0.iter().enumerate() {
+            if index > 0 {
+                f.write_str(";")?;
+            }
+            match entry {
+                DayEntry::Weekday(day) => f.write_str(weekday_text(*day))?,
+                DayEntry::Date(date) => write!(f, "{}", date.format("%Y-%m-%d"))?,
+            }
+        }
+        Ok(())
+    }
+}
+
 /// One valid CSV row, ready for the importer's preview list.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ImportRow {
@@ -341,17 +361,30 @@ fn expand_range(from: Weekday, to: Weekday) -> Vec<DayEntry> {
 }
 
 fn weekday_from(text: &str) -> Option<Weekday> {
-    match text.to_ascii_lowercase().as_str() {
-        "mon" => Some(Weekday::Mon),
-        "tue" => Some(Weekday::Tue),
-        "wed" => Some(Weekday::Wed),
-        "thu" => Some(Weekday::Thu),
-        "fri" => Some(Weekday::Fri),
-        "sat" => Some(Weekday::Sat),
-        "sun" => Some(Weekday::Sun),
-        _ => None,
-    }
+    let lowered = text.to_ascii_lowercase();
+    WEEKDAY_TEXT
+        .iter()
+        .find(|(name, _)| *name == lowered.as_str())
+        .map(|(_, day)| *day)
 }
+
+/// The one spelling of a weekday: three lowercase letters, read and written from one table.
+fn weekday_text(day: Weekday) -> &'static str {
+    // The table is ordered Monday first, so the weekday number is the row number.
+    WEEKDAY_TEXT
+        .get(day.num_days_from_monday() as usize)
+        .map_or("", |(name, _)| *name)
+}
+
+const WEEKDAY_TEXT: [(&str, Weekday); 7] = [
+    ("mon", Weekday::Mon),
+    ("tue", Weekday::Tue),
+    ("wed", Weekday::Wed),
+    ("thu", Weekday::Thu),
+    ("fri", Weekday::Fri),
+    ("sat", Weekday::Sat),
+    ("sun", Weekday::Sun),
+];
 
 /// Physical line of the record that starts at `byte`; the header is line 1.
 ///

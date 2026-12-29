@@ -1,14 +1,14 @@
 # STATE
 
-actor: planner
-phase: review
-section: M2.2
+actor: owner
+phase: blocked
+section: M3.1
 cycle: 13
 max_cycles: 24
-plan: docs/planner/PLAN-M2.2.md
+plan: docs/planner/PLAN-M3.1.md
 diag: docs/planner/DIAG-M2.2.md
 report: docs/planner/REPORT-M2.2.md
-review: docs/planner/REVIEW-M2.1.md
+review: docs/planner/REVIEW-M2.2.md
 verdict: PASS
 updated: 2026-12-29
-note: Fixer: DIAG-M2.2.md hijau — check/test/clippy/fmt exit 0; 88 tes lulus, 0 gagal, 0 ignored (REPORT menulis 87, selisih satu). Pemilik 2026-12-29: max_cycles 12 -> 24; 38 berkas %TEMP%\target-harian-store-*.sqlite diizinkan dihapus (sudah, 0 tersisa); aturan pemisah CSV DIPASTIKAN tetap seperti KEPUTUSAN P-CSV-A — pemisah kolom hanya `,`, `;` hanya di dalam satu nilai — dan `ROADMAP.md` baris 48 serta catatan zona waktu di bagian 9 sudah diselaraskan oleh pemilik. Planner: tulis REVIEW-M2.2.md; tidak ada perubahan aturan impor, jadi kode M1.2/M2.2 tidak perlu dirework karena pemisah.
+note: M2.2 PASS (REVIEW-M2.2.md; 88 tes hijau, check/clippy/fmt exit 0). PLAN-M3.1 belum bisa ditulis karena ROADMAP.md:100 menahan pemuatan ikon SVG sampai konfirmasi pemilik. Jawab PAUSE-M3.1.md: pilih P-ICON-A/B/C (rekomendasi A = egui_extras 0.38.1 fitur svg) dan P-DAYS-A/B (rekomendasi A = days kosong berarti setiap Hari), lalu set actor planner, phase plan dengan note pilihan. Planner lalu menulis PLAN-M3.1.md; executor menutup M2.2 dan membuka M3.1 saat menjalankannya.

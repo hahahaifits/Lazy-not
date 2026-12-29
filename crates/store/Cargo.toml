@@ -1,0 +1,20 @@
+[package]
+name = "store"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+core = { path = "../core" }
+# `bundled` compiles SQLite from source into the binary (owner decision P-SQL-A, 2026-12-29), so the
+# app can never fail to start because a system SQLite is missing. Pinned to 0.37.0: the trigger and
+# `ORDER BY` behaviour proven for that decision was measured on this version only.
+rusqlite = { version = "0.37.0", features = ["bundled"] }
+# No `clock` feature on chrono: the compiler then rejects `Local::now()`/`Utc::now()`, which keeps
+# this crate free of system time. Timestamps always arrive as values.
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# Same crate and features as above, so the tests can try raw `UPDATE`/`DELETE`/`INSERT OR REPLACE`
+# against the same file without pulling in a dependency that is not already in the graph.
+rusqlite = { version = "0.37.0", features = ["bundled"] }

@@ -4,6 +4,7 @@
 //! system clock or a random source.
 
 use std::fmt;
+use std::str::FromStr;
 
 use uuid::{Timestamp, Uuid};
 
@@ -19,6 +20,31 @@ fn uuid_v7(millis: u64, entropy: u128) -> Uuid {
         Timestamp::from_unix_time(seconds, subsec_nanos, entropy & COUNTER_MASK, COUNTER_BITS);
     Uuid::new_v7(timestamp)
 }
+
+/// Why canonical UUIDv7 text could not be read back into an id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IdParseError {
+    /// The text is not a canonical UUID: exactly 36 lowercase hexadecimal digits in the
+    /// hyphenated `8-4-4-4-12` layout.
+    Malformed,
+    /// The text is a UUID, but its version is not 7.
+    NotVersion7 { version: usize },
+}
+
+impl fmt::Display for IdParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            IdParseError::Malformed => {
+                f.write_str("teks id bukan UUID kanonik ber-hyphen 36 karakter")
+            }
+            IdParseError::NotVersion7 { version } => {
+                write!(f, "id UUID versi {version}; id harus UUID versi 7")
+            }
+        }
+    }
+}
+
+impl std::error::Error for IdParseError {}
 
 macro_rules! uuid_id {
     ($(#[$doc:meta])* $name:ident) => {
@@ -38,6 +64,26 @@ macro_rules! uuid_id {
             /// The underlying UUID.
             pub fn as_uuid(&self) -> &Uuid {
                 &self.0
+            }
+        }
+
+        impl FromStr for $name {
+            type Err = IdParseError;
+
+            /// Reads the identifier back from its `Display` text.
+            ///
+            /// Only canonical text is accepted: lowercase hyphenated `8-4-4-4-12`, version 7. Any
+            /// other spelling (simple, braced, URN, uppercase, padded) and any other UUID version
+            /// is rejected, so a rewritten id cannot masquerade as a fresh one.
+            fn from_str(text: &str) -> Result<Self, Self::Err> {
+                let uuid = Uuid::parse_str(text).map_err(|_| IdParseError::Malformed)?;
+                if uuid.to_string() != text {
+                    return Err(IdParseError::Malformed);
+                }
+                match uuid.get_version_num() {
+                    7 => Ok(Self(uuid)),
+                    version => Err(IdParseError::NotVersion7 { version }),
+                }
             }
         }
 
