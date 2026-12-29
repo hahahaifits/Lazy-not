@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use chrono::{Local, NaiveDate, NaiveDateTime, Timelike};
+use chrono::{Duration as TimeDelta, Local, NaiveDate, NaiveDateTime, NaiveTime, Timelike};
 use core::{
     day_of, parse_days_text, record_action, snapshot, Action, Event, EventId, ImportOutcome,
     ImportRow, Snapshot, TaskId,
@@ -19,6 +19,7 @@ use store::{DayData, NewDayTask, Store, StoreError, TemplateRecord};
 
 use crate::board;
 use crate::form::{self, TaskForm};
+use crate::hud;
 use crate::icons::Icon;
 use crate::import_screen::{self, ImportState};
 
@@ -50,6 +51,11 @@ pub struct TargetHarianApp {
     data: Option<DayData>,
     /// The stored templates, so the edit list needs no query per frame.
     templates: Vec<TemplateRecord>,
+    /// Momentum of the last past Hari that had tasks, scored once per Hari change (R4).
+    prev_momentum: Option<f32>,
+    /// The Hari `prev_momentum` was scored for; left behind when a history read fails, so the
+    /// failed read is retried and one Hari's momentum is never lent to another (R-1).
+    history_day: Option<NaiveDate>,
     /// The last computed board; `ui` draws this and nothing else.
     snapshot: Option<Snapshot>,
     /// User-facing failure of the last pass, shown instead of the board.
@@ -70,6 +76,9 @@ pub struct TargetHarianApp {
     /// How many times one Hari was read from SQLite; the swap of the cached day and a write are
     /// the only causes.
     day_loads: u32,
+    /// How many times the past Haris were scored for yesterday's momentum; only a Hari change is
+    /// a cause, so an idle pass never touches the history (R4).
+    history_loads: u32,
     /// Id source for the tasks of a newly materialised day and for new events.
     ids: IdMaker,
 }
@@ -83,6 +92,8 @@ impl Default for TargetHarianApp {
             data_day: None,
             data: None,
             templates: Vec::new(),
+            prev_momentum: None,
+            history_day: None,
             snapshot: None,
             failure: None,
             notice: None,
@@ -91,6 +102,7 @@ impl Default for TargetHarianApp {
             import: ImportState::default(),
             amounts: HashMap::new(),
             day_loads: 0,
+            history_loads: 0,
             ids: IdMaker::new(0),
         }
     }
@@ -169,6 +181,11 @@ impl TargetHarianApp {
     /// How many times one Hari was read from SQLite since the window opened.
     pub fn day_loads(&self) -> u32 {
         self.day_loads
+    }
+
+    /// How many times the past Haris were scored for yesterday's momentum.
+    pub fn history_loads(&self) -> u32 {
+        self.history_loads
     }
 
     /// The gap to the next repaint: one second while a duration timer runs.
@@ -301,13 +318,33 @@ impl TargetHarianApp {
         }
 
         // The cached Hari is read (and materialised) when the Hari changes or after a write.
-        if self.data_day != Some(day) || reload {
+        let day_changed = self.data_day != Some(day);
+        if day_changed || reload {
             match load_day(store, day, &mut self.ids) {
                 Ok((data, templates)) => {
                     self.data = Some(data);
                     self.templates = templates;
                     self.data_day = Some(day);
                     self.day_loads += 1;
+                }
+                Err(message) => {
+                    self.failure = Some(message);
+                    return;
+                }
+            }
+        }
+
+        // Yesterday's momentum is scored from the history only when the cached Hari changes: no
+        // past Hari can move while the same Hari stays cached, so a write on this Hari does not
+        // need it again (R4). `history_day` moves only on success, so a failed read leaves the old
+        // Hari's momentum behind and the next pass tries again instead of showing it as this
+        // Hari's (R-1).
+        if self.history_day != Some(day) {
+            match previous_momentum(store, day, self.day_start_hour) {
+                Ok(previous) => {
+                    self.prev_momentum = previous;
+                    self.history_day = Some(day);
+                    self.history_loads += 1;
                 }
                 Err(message) => {
                     self.failure = Some(message);
@@ -354,12 +391,26 @@ impl TargetHarianApp {
             }
         }
 
-        if let Some(data) = &self.data {
-            // Recomputed from the cached rows: no SQLite read per frame (R8). Momentum yesterday is
-            // M4.1, so `prev_momentum` stays `None`.
-            self.snapshot = Some(snapshot(&data.tasks, &data.events, None, now));
-            self.failure = None;
+        // Recomputed from the cached rows: no SQLite read per frame (R8). Yesterday's momentum is
+        // the value the history pass cached, not a new read (R4).
+        self.publish_board(day, now);
+    }
+
+    /// Recomputes the cached board for `day`; publishes nothing while the history is another Hari's.
+    ///
+    /// The cached rows always belong to `day` once a pass reaches here (every read error returns
+    /// first), so this guard covers the other half: after a failed history read `history_day` is
+    /// still an earlier Hari, and the board keeps its previous value with `failure` on screen until
+    /// one read for `day` succeeds (PLAN M4.1 R-1).
+    fn publish_board(&mut self, day: NaiveDate, now: NaiveDateTime) {
+        if self.history_day != Some(day) {
+            return;
         }
+        let Some(data) = &self.data else {
+            return;
+        };
+        self.snapshot = Some(snapshot(&data.tasks, &data.events, self.prev_momentum, now));
+        self.failure = None;
     }
 
     fn draw(&mut self, ui: &mut egui::Ui) {
@@ -409,6 +460,9 @@ impl TargetHarianApp {
         let mut intents = Vec::new();
         match &self.snapshot {
             Some(snapshot) => {
+                // The strip sits directly above the board, so a Hari without tasks shows both
+                // the meters and the empty board sentence (R7).
+                hud::draw(ui, snapshot);
                 board::draw(ui, snapshot, &mut self.amounts, &mut intents);
             }
             None => {
@@ -464,6 +518,38 @@ fn load_day(
     let templates = materialize_day(store, day, ids)?;
     let data = store.day_data(day).map_err(read_message)?;
     Ok((data, templates))
+}
+
+/// Momentum of the last past Hari that recorded a task, or `None` when there is none.
+///
+/// Past Haris are scored oldest first, each at its own end, and each momentum feeds the next Hari
+/// (PLAN R5, A-HISTORY): a Hari without day tasks never appears here, so it cannot change M.
+/// Everything is a read: the caller writes no row while looking at the history (R8).
+fn previous_momentum(
+    store: &Store,
+    day: NaiveDate,
+    day_start_hour: u32,
+) -> Result<Option<f32>, String> {
+    let mut previous: Option<f32> = None;
+    for past in store.days_with_tasks().map_err(read_message)? {
+        if past >= day {
+            continue;
+        }
+        let data = store.day_data(past).map_err(read_message)?;
+        let end = day_end(past, day_start_hour);
+        previous = Some(snapshot(&data.tasks, &data.events, previous, end).momentum);
+    }
+    Ok(previous)
+}
+
+/// The last representable instant of one Hari: the next Hari's start minus one second.
+///
+/// A past Hari is scored at its own end, so a timer that was left running back then counts only
+/// its own minutes instead of growing until today (A-DAY-END).
+fn day_end(day: NaiveDate, day_start_hour: u32) -> NaiveDateTime {
+    let next = day.succ_opt().unwrap_or(day);
+    let start = next.and_time(NaiveTime::MIN) + TimeDelta::hours(day_start_hour as i64);
+    start - TimeDelta::seconds(1)
 }
 
 /// Writes one `task_harian` row per template that applies to `day`, then returns the templates.
@@ -752,6 +838,49 @@ Jalan pagi,Fisik,duration,20,menit,06:50,2,mon-sun";
         std::env::remove_var(DB_ENV);
         drop(app);
         remove_db(&path);
+    }
+
+    /// R-1: the board is published only while the cached momentum belongs to the same Hari. A pass
+    /// whose history read failed leaves `history_day` on the earlier Hari, so the last board and the
+    /// failure sentence stay instead of another Hari's momentum being shown. The read cannot be made
+    /// to fail through `Store`'s API (no call writes a Hari that cannot be parsed), so the guard in
+    /// `publish_board` is checked directly.
+    #[test]
+    fn a_stale_history_publishes_no_board() {
+        let today = noon(2026, 12, 29).date();
+        let yesterday = noon(2026, 12, 28).date();
+        let mut app = TargetHarianApp {
+            data: Some(DayData {
+                tasks: Vec::new(),
+                events: Vec::new(),
+            }),
+            data_day: Some(today),
+            prev_momentum: Some(80.0),
+            history_day: Some(yesterday),
+            failure: Some("data tidak dapat dibaca: Hari lampau".to_string()),
+            ..TargetHarianApp::default()
+        };
+
+        app.publish_board(today, noon(2026, 12, 29));
+        assert!(
+            app.snapshot.is_none(),
+            "a board was published from another Hari's momentum"
+        );
+        assert_eq!(
+            app.failure.as_deref(),
+            Some("data tidak dapat dibaca: Hari lampau"),
+            "the banner was dropped while the history read had not succeeded"
+        );
+
+        // The same pass with today's history publishes the board and lifts the banner.
+        app.history_day = Some(today);
+        app.publish_board(today, noon(2026, 12, 29));
+        let published = app.snapshot.as_ref().expect("today's history is cached");
+        assert_eq!(published.prev_momentum, Some(80.0));
+        assert!(
+            app.failure.is_none(),
+            "the banner outlived a successful history read"
+        );
     }
 
     /// The clock only moves forward: a late or backwards wall clock must not hand out a

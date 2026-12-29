@@ -457,6 +457,29 @@ impl Store {
         Ok(())
     }
 
+    /// Every Hari that has at least one `task_harian` row, oldest first.
+    ///
+    /// One read, no clock, no write. A Hari whose templates were imported but never materialised
+    /// is absent, which is what the momentum history wants (PLAN M4.1 R3, R5).
+    pub fn days_with_tasks(&self) -> Result<Vec<NaiveDate>, StoreError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT day FROM task_harian ORDER BY day")
+            .map_err(|error| database("baca daftar Hari", error))?;
+        let mut rows = stmt
+            .query([])
+            .map_err(|error| database("baca daftar Hari", error))?;
+        let mut days = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .map_err(|error| database("baca daftar Hari", error))?
+        {
+            let text: String = row_get(row, 0, "day task")?;
+            days.push(parse_day("day task", &text)?);
+        }
+        Ok(days)
+    }
+
     /// Reads the tasks of one Hari and their events, both in a stable order.
     ///
     /// Tasks are ordered by `title, id`; events by `at, id`. Both queries run inside one read
@@ -679,6 +702,13 @@ fn count_u32(what: &'static str, value: i64) -> Result<u32, StoreError> {
     u32::try_from(value).map_err(|_| StoreError::Corrupt {
         what,
         message: format!("nilai {value} di luar rentang 0..=4294967295"),
+    })
+}
+
+fn parse_day(what: &'static str, text: &str) -> Result<NaiveDate, StoreError> {
+    NaiveDate::parse_from_str(text, DAY_FORMAT).map_err(|error| StoreError::Corrupt {
+        what,
+        message: format!("{text}: {error}"),
     })
 }
 

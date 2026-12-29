@@ -100,6 +100,9 @@ pub struct Snapshot {
     /// Expected position at this hour, E(t), 0-100; the pace line.
     pub expected: f32,
     pub momentum: f32,
+    /// Yesterday's momentum exactly as `snapshot()` was given it: `None` when no earlier Hari has
+    /// a score. It is an input, not a result, so the HUD never guesses it (PLAN M4.1 A-PREV-FIELD).
+    pub prev_momentum: Option<f32>,
     pub grade: Grade,
 }
 

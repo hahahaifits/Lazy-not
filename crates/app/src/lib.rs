@@ -7,6 +7,7 @@ pub mod app;
 pub mod board;
 pub mod controls;
 pub mod form;
+pub mod hud;
 pub mod icons;
 pub mod import_screen;
 

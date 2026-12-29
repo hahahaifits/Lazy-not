@@ -100,6 +100,7 @@ pub fn snapshot(
         score,
         expected,
         momentum,
+        prev_momentum,
         grade: grade_for(score),
     }
 }
@@ -116,6 +117,24 @@ pub fn grade_for(score: f32) -> Grade {
         Grade::C
     } else {
         Grade::D
+    }
+}
+
+/// The grade band above `score` and the score it starts at, or `None` at the top band.
+///
+/// The bounds are exactly the ones [`grade_for`] uses (`58 -> Some((B, 70.0))`, `70 ->
+/// Some((A, 85.0))`, `95 -> None`); the HUD prints "B mulai dari 70" from it (PLAN M4.1 R2).
+pub fn next_grade(score: f32) -> Option<(Grade, f32)> {
+    if score >= 95.0 {
+        None
+    } else if score >= 85.0 {
+        Some((Grade::S, 95.0))
+    } else if score >= 70.0 {
+        Some((Grade::A, 85.0))
+    } else if score >= 40.0 {
+        Some((Grade::B, 70.0))
+    } else {
+        Some((Grade::C, 40.0))
     }
 }
 

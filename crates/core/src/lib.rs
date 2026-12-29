@@ -18,4 +18,4 @@ pub use import::{
     ImportRow,
 };
 pub use model::{Action, Card, CardStatus, Event, EventKind, Grade, Snapshot, Task, TaskKind};
-pub use score::{grade_for, snapshot, DEFAULT_ALPHA};
+pub use score::{grade_for, next_grade, snapshot, DEFAULT_ALPHA};
