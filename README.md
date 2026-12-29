@@ -4,7 +4,7 @@ Papan to-do harian untuk satu pengguna di Windows. Setiap aksi pada kartu langsu
 
 Data tinggal di SQLite lokal. Tanpa jaringan, tanpa akun, tanpa Tauri/WebView2.
 
-**Status: v0.1 dalam pengerjaan.** Papan, aksi, undo, form task, impor CSV, dan HUD meteran sudah jalan. Sisa: statistik, tray, penjadwal, lalu uji pakai 7 hari. Status per bagian ada di [`docs/PROGRESS.md`](docs/PROGRESS.md).
+**Status: v0.1 dalam pengerjaan.** Papan, aksi, undo, form task, impor CSV, HUD meteran, statistik, tray, dan autostart sudah jalan. Sisa: penjadwal + toast (M5.2), lalu uji pakai 7 hari (M6.1). Status per bagian ada di [`docs/PROGRESS.md`](docs/PROGRESS.md).
 
 ## Yang sudah bisa dipakai
 
@@ -80,13 +80,13 @@ Baris yang salah tidak menggagalkan berkas: baris itu ditolak dengan nomor baris
 
 ```powershell
 cargo test -p core          # vektor Blueprint 19:09: S = 58, E = 48, pace +10, grade C, M = 76 dari kemarin 80
-cargo check --workspace
-cargo test --workspace
+cargo check --workspace -j 1
+cargo test --workspace -j 1
 ```
 
 Tambahan yang dipakai loop: `cargo clippy --workspace --all-targets -- -D warnings` dan `cargo fmt --all -- --check`.
 
-Saat ini **149 tes** (core 76, store 37, app 36). Bila build kehabisan memori, tambahkan `-j 1`.
+Saat ini **170 tes** (core 86, store 37, app 47). Semua perintah di repo ini memakai `-j 1` karena build paralel pernah kehabisan memori di mesin pengembangan.
 
 ## Cara kerja repo ini
 
@@ -96,7 +96,7 @@ Bagian dikerjakan satu per satu oleh loop tiga peran yang berkomunikasi lewat be
 2. **Executor** menulis kode dan `REPORT-<bagian>.md`.
 3. **Fixer** menjalankan gerbang tes dan menulis `DIAG-<bagian>.md`.
 
-Kotak suratnya `docs/planner/STATE.md`; orkestratornya `scripts/ai-loop.ps1`. Aturan lengkap ada di [`AGENTS.md`](AGENTS.md) dan [`AGENTS-PLAN.md`](AGENTS-PLAN.md). Perubahan hanya masuk setelah `REVIEW` ber-verdict PASS.
+Kotak suratnya `docs/planner/STATE.md`; orkestratornya `scripts/ai-loop.ps1`. Aturan lengkap ada di [`AGENTS.md`](AGENTS.md) dan [`AGENTS-PLAN.md`](AGENTS-PLAN.md). Perubahan hanya masuk setelah `REVIEW` ber-verdict `PASS` atau `PASS_WITH_DEBT`.
 
 ## Ikon
 

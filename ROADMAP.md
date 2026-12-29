@@ -94,7 +94,7 @@ Dimensi yang diperiksa: fungsional · keandalan · keamanan · performa · kompa
 
 ## 9. Terbuka
 
-Catatan keputusan 2026-12-28: paket `crates/core` tetap bernama `core`, dan dependensi `uuid` (fitur `v7`, `std`) + `chrono` (tanpa fitur `clock`) disetujui untuk M1.1. Rincian dan buktinya di `docs/planner/PAUSE-M1.1.md` bagian KEPUTUSAN. Catatan keputusan 2026-12-29: penyimpanan `crates/store` memakai `rusqlite` fitur `bundled`, dan zona waktu `event` disimpan sebagai waktu lokal tanpa zona (`YYYY-MM-DD HH:MM:SS`); rincian di `docs/planner/PAUSE-M2.1.md` bagian KEPUTUSAN. Daftar di bawah hanya berisi yang masih terbuka.
+Catatan keputusan 2026-12-28: paket `crates/core` tetap bernama `core`, dan dependensi `uuid` (fitur `v7`, `std`) + `chrono` (tanpa fitur `clock`) disetujui untuk M1.1. Rincian dan buktinya di `docs/planner/archive/M1.1/PAUSE-M1.1.md` bagian KEPUTUSAN. Catatan keputusan 2026-12-29: penyimpanan `crates/store` memakai `rusqlite` fitur `bundled`, dan zona waktu `event` disimpan sebagai waktu lokal tanpa zona (`YYYY-MM-DD HH:MM:SS`); rincian di `docs/planner/archive/M2.1/PAUSE-M2.1.md` bagian KEPUTUSAN. Daftar di bawah hanya berisi yang masih terbuka.
 
 - Desain sinkronisasi cloud (konflik `event`, auth, enkripsi, identitas perangkat) — butuh ADR baru sebelum tahap cloud dimulai.
 - Pemuatan ikon: `egui_extras` fitur `svg` sebagai dependensi baru, atau rasterisasi SVG saat build — perlu konfirmasi sebelum M3.1.

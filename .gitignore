@@ -13,6 +13,9 @@
 
 # State runtime loop planner
 docs/planner/STOP
+docs/planner/.lock
+docs/planner/.counter
+docs/planner/logs/
 
 # Node: hanya untuk MCP ikon saat pengembangan
 node_modules/
