@@ -40,8 +40,8 @@ Papan to-do Windows satu pengguna: aksi menggerakkan Progres, Pace, Momentum, Gr
 ## 5. Verifikasi
 
 ```
-cargo test -p core        # vektor uji M1 (angka lengkap di AGENTS-PLAN.md)
-cargo check --workspace
+cargo test -p core -j 1   # vektor uji M1 (angka lengkap di AGENTS-PLAN.md)
+cargo check --workspace -j 1
 cargo test --workspace -j 1
 ```
 
